@@ -9,48 +9,80 @@
 var MAX_RECORD_BYTES = 65536
 
 // Every agent omarchy ships as a selectable default (`omarchy default agent`),
-// with the ids and aliases that command accepts, and the mark omarchy's own
-// menu uses for it: `font: "omarchy"` is a brand glyph in
-// /usr/share/fonts/omarchy/omarchy.ttf, otherwise the bar's Nerd Font renders
-// it. Nothing here is invented — see `setup.default.agent.*` in
-// /usr/share/omarchy/default/omarchy/omarchy-menu.jsonc.
+// twenty-four of them as of omarchy 4.0, with the ids and aliases that command
+// accepts, and the mark and label omarchy's own menu uses for it:
+// `font: "omarchy"` is a brand glyph in /usr/share/fonts/omarchy/omarchy.ttf,
+// otherwise the bar's Nerd Font renders it (Copilot is the last one left there).
+// Nothing here is invented — the codepoints, fonts and labels are the ones in
+// `setup.default.agent.*` of
+// /usr/share/omarchy/default/omarchy/omarchy-menu.jsonc, so the chip draws an
+// agent exactly as omarchy's own menu does. Listed in codepoint order, which is
+// the order Service.qml's markScript writes them in; tests/security.py holds
+// the two tables to each other.
 var AGENTS = {
   pi: { label: "Pi", icon: 0xe901, font: "omarchy" },
   opencode: { label: "OpenCode", icon: 0xe902, font: "omarchy" },
-  omp: { label: "Oh My Pi", icon: 0xe903, font: "omarchy" },
+  omp: { label: "omp", icon: 0xe903, font: "omarchy" },
   grok: { label: "Grok", icon: 0xe904, font: "omarchy" },
   codex: { label: "Codex", icon: 0xe905, font: "omarchy" },
+  ori: { label: "Ori", icon: 0xe909, font: "omarchy" },
   hermes: { label: "Hermes", icon: 0xe90a, font: "omarchy" },
   openclaw: { label: "OpenClaw", icon: 0xe90c, font: "omarchy" },
-  "cursor-agent": { label: "Cursor", icon: 0xe90d, font: "omarchy" },
-  ori: { label: "Ori", icon: 0xe909, font: "omarchy" },
-  agy: { label: "Antigravity", icon: 0xf0ae2, font: "" },
-  claude: { label: "Claude", icon: 0xf06c4, font: "" },
-  copilot: { label: "Copilot", icon: 0xf4b8, font: "" },
-  crush: { label: "Crush", icon: 0xf02d1, font: "" },
-  gemini: { label: "Gemini", icon: 0xf0ae2, font: "" },
-  kimi: { label: "Kimi", icon: 0xf06a9, font: "" },
-  muse: { label: "Muse", icon: 0xf06e4, font: "" }
+  "cursor-agent": { label: "Cursor CLI", icon: 0xe90d, font: "omarchy" },
+  claude: { label: "Claude", icon: 0xe90e, font: "omarchy" },
+  qwen: { label: "Qwen Code", icon: 0xe910, font: "omarchy" },
+  dsh: { label: "DeepSeek Harness", icon: 0xe911, font: "omarchy" },
+  mcode: { label: "MiniMax Code", icon: 0xe912, font: "omarchy" },
+  "kiro-cli": { label: "Kiro CLI", icon: 0xe914, font: "omarchy" },
+  freebuff: { label: "Freebuff", icon: 0xe916, font: "omarchy" },
+  kilo: { label: "Kilo", icon: 0xe917, font: "omarchy" },
+  devin: { label: "Devin CLI", icon: 0xe918, font: "omarchy" },
+  amp: { label: "Amp", icon: 0xe919, font: "omarchy" },
+  commandcode: { label: "Command Code", icon: 0xe91a, font: "omarchy" },
+  agy: { label: "Antigravity", icon: 0xe91c, font: "omarchy" },
+  kimi: { label: "Kimi", icon: 0xe91d, font: "omarchy" },
+  crush: { label: "Crush", icon: 0xe91e, font: "omarchy" },
+  muse: { label: "Muse Code", icon: 0xe91f, font: "omarchy" },
+  copilot: { label: "Copilot", icon: 0xf4b8, font: "" }
 }
 
-// Spellings an integration might reasonably use for the same agent.
+// Spellings an integration might reasonably use for the same agent. The first
+// group is every alias `omarchy-default-agent` itself folds, so a record written
+// with one of them groups with the canonical agent instead of becoming a second
+// one; gemini and its old spellings fold into agy, which is where omarchy sends
+// them now that Antigravity replaced the Gemini CLI. The rest are spellings only
+// this plugin folds.
 var ALIASES = {
   "oh-my-pi": "omp",
   "open-code": "opencode",
   "claude-code": "claude",
-  anthropic: "claude",
   "openai-codex": "codex",
-  "gemini-cli": "gemini",
+  gemini: "agy",
+  "gemini-cli": "agy",
+  antigravity: "agy",
+  "antigravity-cli": "agy",
   "github-copilot": "copilot",
   "muse-code": "muse",
   musecode: "muse",
   cursor: "cursor-agent",
-  "cursor-cli": "cursor-agent",
-  "pi-coding-agent": "pi",
-  antigravity: "agy",
-  "google-antigravity": "agy",
   "kimi-code": "kimi",
-  openrouter: "ori"
+  "qwen-code": "qwen",
+  deepseek: "dsh",
+  "deepseek-harness": "dsh",
+  "minimax-code": "mcode",
+  minimax: "mcode",
+  kiro: "kiro-cli",
+  kilocode: "kilo",
+  "kilo-code": "kilo",
+  "devin-cli": "devin",
+  ampcode: "amp",
+  "command-code": "commandcode",
+  cmdc: "commandcode",
+  openrouter: "ori",
+  anthropic: "claude",
+  "pi-coding-agent": "pi",
+  "cursor-cli": "cursor-agent",
+  "google-antigravity": "agy"
 }
 
 // JSON.parse produces only strings, numbers, booleans, null, arrays and plain

@@ -678,7 +678,8 @@ def test_mark_script():
     eq("marks: symlinked mark victim unchanged", victim.read_text(), "important\n")
     check("marks: symlink replaced by a regular SVG",
           (marks / "pi.svg").is_file() and not (marks / "pi.svg").is_symlink())
-    for agent in ("kimi", "agy", "ori", "pi"):
+    for agent in ("kimi", "agy", "ori", "pi", "amp", "dsh", "qwen",
+                  "kiro-cli", "commandcode", "copilot"):
         check(f"marks: {agent} mark generated", (marks / f"{agent}.svg").is_file())
     eq("marks: marks directory stays 0755", stat_mode(marks), 0o755)
     shutil.rmtree(home, ignore_errors=True)
@@ -719,10 +720,94 @@ def test_model_unit_tests():
                "stderr": result.stderr.decode("utf-8", "replace")[-1000:]})
 
 
+def test_agent_tables():
+    """Model.js's AGENTS table and Service.qml's markScript must agree.
+
+    Model.js names an agent, carries its label and picks its mark; markScript is
+    what actually draws that mark, for the chip and for the toast's icon. Adding
+    an agent to one table and forgetting the other leaves a session whose card
+    says one thing and whose icon is missing or wrong, and no runtime path
+    complains: the mark is simply absent from the generated SVGs. So the two
+    tables are held to each other here, along with the alias table that folds an
+    integration's spelling onto a canonical id.
+    """
+    js = r"""
+const fs = require('fs');
+const vm = require('vm');
+const src = fs.readFileSync('Model.js', 'utf8').split('\n')
+  .filter((line) => !/^\s*\.pragma\b/.test(line)).join('\n');
+const ctx = vm.createContext({});
+vm.runInContext(src, ctx);
+const M = vm.runInContext('({AGENTS, ALIASES})', ctx);
+console.log(JSON.stringify({
+  agents: Object.keys(M.AGENTS).map((key) => ({
+    id: key,
+    label: M.AGENTS[key].label,
+    icon: M.AGENTS[key].icon,
+    font: M.AGENTS[key].font || '',
+  })),
+  aliases: M.ALIASES,
+}));
+"""
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as handle:
+        handle.write(js)
+        name = handle.name
+    try:
+        result = run(["node", name], cwd=ROOT, timeout=30)
+        if result.returncode != 0:
+            check("agents: table check ran", False,
+                  {"stderr": result.stderr.decode("utf-8", "replace")})
+            return
+        model = json.loads(result.stdout.decode("utf-8"))
+    finally:
+        os.unlink(name)
+
+    marks = []
+    for line in qml_array(SERVICE, "markScript").splitlines():
+        parts = line.split()
+        if parts and parts[0] == "mark":
+            if len(parts) != 5:
+                check("marks: every mark line is id font codepoint size", False,
+                      {"line": line})
+                continue
+            marks.append({"id": parts[1], "font": parts[2], "code": parts[3]})
+
+    check("agents: the mark table is not empty", len(marks) > 0)
+    eq("agents: both tables name the same agents, in the same order",
+       [m["id"] for m in marks], [a["id"] for a in model["agents"]])
+    eq("agents: both tables draw the same codepoints",
+       [m["code"] for m in marks],
+       [f"{a['icon']:X}" for a in model["agents"]])
+    # "omarchy" is the shell's brand font; anything else renders in the bar's
+    # Nerd Font through the monospace alias, which is what markScript writes.
+    eq("agents: both tables pick the same font",
+       [m["font"] for m in marks],
+       ["omarchy" if a["font"] == "omarchy" else "monospace"
+        for a in model["agents"]])
+
+    ids = [a["id"] for a in model["agents"]]
+    for agent in model["agents"]:
+        check(f"agents: {agent['id']} has a label",
+              isinstance(agent["label"], str) and agent["label"].strip() != "")
+
+    aliases = model["aliases"]
+    for alias, target in aliases.items():
+        if target not in ids:
+            check(f"aliases: {alias} folds onto a known agent", False,
+                  {"target": target})
+        if alias in ids:
+            check(f"aliases: {alias} does not shadow a canonical id", False)
+        if target in aliases:
+            # A chained alias resolves once and then shows the intermediate id,
+            # so the fold has to point straight at the canonical agent.
+            check(f"aliases: {alias} folds in one step", False, {"target": target})
+
+
 def main():
     print(f"security: {ROOT}")
     test_static_tools()
     test_model_helpers()
+    test_agent_tables()
     if REPORT.exists():
         test_writer_permissions_and_repair()
         test_writer_prompt_not_in_argv()

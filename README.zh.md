@@ -10,9 +10,10 @@
   再 working)。每个标记按**自己那个会话的状态**着色:blocked 用警示色、working 用
   主题强调色、idle 用状态栏文字色 —— 混在一起也能一眼分清,而不是整条图标全变成
   同一种颜色。标记用的是 **omarchy 自己的品牌字形**(`omarchy default agent`
-  菜单里用的那一套),不是我自己凑的符号。窗口刻意做窄:超过 5 个标记就裁剪并
-  滚动(和 omarchy 媒体插件跑长歌名的方式一样),再忙也不会把时钟挤走。它始终
-  显示;没有会话时是一枚铃铛 —— 会消失的图标是点不开的图标。
+  菜单里用的那一套),不是我自己凑的符号。窗口刻意做窄:横向 bar 把整排限宽、
+  左右滑动,竖向 bar 只占一个槽位、让标记从下往上滚过去(和 omarchy 媒体插件
+  跑长歌名的方式一样),再忙也不会把时钟挤走,而无论跑着多少个 agent,每个都有
+  自己的标记。它始终显示;没有会话时是一枚铃铛 —— 会消失的图标是点不开的图标。
 - **面板**(点图标打开)—— 每个会话一张卡片:agent 的标记 + 它所在的项目文件夹,
   下面一行是状态要说的话(最后一条 prompt,或阻塞时的提示)。卡片上不写 agent
   名字 —— 标记说明是谁,文件夹说明在哪。卡片内部永远是同一个灰色,状态体现在
@@ -214,39 +215,52 @@ omarchy-shell shienze.muster status | jq '.details[]'
 
 ## omarchy 自带的 agent
 
-`omarchy default agent` 现在接受的 15 个 agent 全部按名字认识,同时也接受集成可能
-使用的写法:`claude-code`、`oh-my-pi`、`open-code`、`cursor`、`cursor-cli`、
-`github-copilot`、`gemini-cli`、`antigravity`、`kimi-code`、`openrouter`、
-`muse-code` 等等。用这些写法写的记录会归并到规范 agent,不会变成第二个。Gemini 作为
-旧集成的独立 id 保留,尽管当前默认 agent 列表已经不再提供它。
+`omarchy default agent` 现在接受的 24 个 agent 全部按名字认识,同时也接受这个命令
+自己就会归并的写法:`claude-code`、`oh-my-pi`、`open-code`、`cursor`、
+`github-copilot`、`gemini`、`antigravity`、`kimi-code`、`qwen-code`、`deepseek`、
+`minimax`、`kiro`、`kilocode`、`devin-cli`、`ampcode`、`command-code`、
+`openrouter`、`muse-code`;另外还有几个只有本插件会归并的:`anthropic`、
+`openai-codex`、`pi-coding-agent`、`cursor-cli`、`google-antigravity`。用这些写法写的
+记录会归并到规范 agent,不会变成第二个。`gemini` 及它的旧写法归并到 `agy`:omarchy
+用 Antigravity 取代了 Gemini CLI,同样把旧写法指向它,标记和名字也跟着走。
 
-状态栏图标画的是 omarchy 自己的标记,取自
-`/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc` 里的
-`setup.default.agent.*`:9 个是 `/usr/share/fonts/omarchy/omarchy.ttf` 里的品牌
-字形(U+E901…U+E90D),7 个是 Nerd Font 字形(6 个当前 Omarchy agent 加旧的 Gemini)
-—— 和 omarchy 菜单用的完全一样。
+状态栏图标画的是 omarchy 自己的标记,卡片和 toast 用的是 omarchy 菜单给它的名字,两者
+都取自 `/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc` 里的
+`setup.default.agent.*`:23 个是 `/usr/share/fonts/omarchy/omarchy.ttf` 里的品牌字形
+(U+E901…U+E91F),只剩 Copilot 一个还是 Nerd Font 字形 —— 和 omarchy 菜单用的完全一样。
 
 | id | 面板显示 | 还接受 |
 |----|----------|--------------|
 | `pi` | Pi | `pi-coding-agent` |
-| `omp` | Oh My Pi | `oh-my-pi` |
 | `opencode` | OpenCode | `open-code` |
-| `claude` | Claude | `claude-code`、`anthropic` |
-| `codex` | Codex | `openai-codex` |
-| `copilot` | Copilot | `github-copilot` |
-| `crush` | Crush | |
-| `cursor-agent` | Cursor | `cursor`、`cursor-cli` |
-| `gemini` | Gemini | `gemini-cli` |
-| `agy` | Antigravity | `antigravity`、`google-antigravity` |
+| `omp` | omp | `oh-my-pi` |
 | `grok` | Grok | |
-| `hermes` | Hermes | |
-| `kimi` | Kimi | `kimi-code` |
-| `muse` | Muse | `muse-code`、`musecode` |
-| `openclaw` | OpenClaw | |
+| `codex` | Codex | `openai-codex` |
 | `ori` | Ori | `openrouter` |
+| `hermes` | Hermes | |
+| `openclaw` | OpenClaw | |
+| `cursor-agent` | Cursor CLI | `cursor`、`cursor-cli` |
+| `claude` | Claude | `claude-code`、`anthropic` |
+| `qwen` | Qwen Code | `qwen-code` |
+| `dsh` | DeepSeek Harness | `deepseek`、`deepseek-harness` |
+| `mcode` | MiniMax Code | `minimax`、`minimax-code` |
+| `kiro-cli` | Kiro CLI | `kiro` |
+| `freebuff` | Freebuff | |
+| `kilo` | Kilo | `kilocode`、`kilo-code` |
+| `devin` | Devin CLI | `devin-cli` |
+| `amp` | Amp | `ampcode` |
+| `commandcode` | Command Code | `command-code`、`cmdc` |
+| `agy` | Antigravity | `antigravity`、`antigravity-cli`、`gemini`、`gemini-cli`、`google-antigravity` |
+| `kimi` | Kimi | `kimi-code` |
+| `crush` | Crush | |
+| `muse` | Muse Code | `muse-code`、`musecode` |
+| `copilot` | Copilot | `github-copilot` |
 
 其它 id 也能用,只是以自己的 id 显示(没有标记,除非你给它一个)。加一个 agent
-就是在 `Model.js` 顶部的 `AGENTS` 表里加一行,填上 omarchy 给它的码点。
+就是在 `Model.js` 顶部的 `AGENTS` 表里加一行,填上 omarchy 给它的码点;想让它出现在
+完成 toast 上,再在 `Service.qml` 的 `markScript` 里加一行 —— toast 的图标就是按 id
+生成的那张 SVG。`tests/security.py` 会比对这两张表,只加一处会直接让测试失败,而不是
+留下一个画不出来的标记。
 
 ## 接入其它 agent
 

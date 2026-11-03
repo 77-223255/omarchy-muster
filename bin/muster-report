@@ -25,10 +25,11 @@
 #   # gone
 #   muster-report --agent claude --session "$ID" --remove
 #
-# `--agent` takes any id omarchy ships (pi, omp, opencode, ori, claude, codex,
-# grok, openclaw, agy, hermes, copilot, crush, cursor-agent, muse, kimi, plus
-# the older gemini id) and their aliases; an unknown id still works and gets
-# the generic mark.
+# `--agent` takes any id omarchy ships (amp, agy, claude, codex, commandcode,
+# copilot, crush, cursor-agent, dsh, devin, freebuff, grok, hermes, kilo, kimi,
+# kiro-cli, mcode, muse, omp, openclaw, opencode, ori, pi, qwen — the list
+# `omarchy default agent` accepts) and the aliases it folds, such as gemini,
+# claude-code or oh-my-pi; an unknown id still works and gets the generic mark.
 
 set -euo pipefail
 

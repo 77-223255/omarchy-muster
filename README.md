@@ -12,10 +12,12 @@ pane when you do use one (tmux or herdr).
   accent while it runs, plain bar text when it is idle — so a mixed bar reads at
   a glance instead of turning one colour. The marks are omarchy's own — the
   ones its menu shows for `omarchy default agent` — so they are brand glyphs
-  rather than invented symbols. The window is deliberately short: past five
-  marks it clips and scrolls, the way the media widget runs a long track title,
-  so a busy bar never pushes the clock around. Always visible; a bell when
-  nothing is running, because a chip that disappears is a chip you cannot click.
+  rather than invented symbols. The window is deliberately short: a horizontal
+  bar caps the row and slides it sideways, a vertical bar keeps one slot and
+  runs the marks up through it, the way the media widget runs a long track
+  title — so a busy bar never pushes the clock around, and every agent gets a
+  mark however many are running. Always visible; a bell when nothing is
+  running, because a chip that disappears is a chip you cannot click.
 - **Panel** (click the chip) — one card per session: the agent's mark and the
   folder it is working in, then whatever the state has to say (the last prompt,
   or the message when it is blocked). No agent name on the card — the mark says
@@ -257,48 +259,59 @@ once.
 
 ## The agents omarchy ships
 
-Every agent `omarchy default agent` accepts (fifteen today) is known by name,
-plus the spellings an integration might use for them — `claude-code`,
-`oh-my-pi`, `open-code`, `cursor`, `cursor-cli`, `github-copilot`,
-`gemini-cli`, `antigravity`, `kimi-code`, `openrouter`, `muse-code`, and a few
-that only this plugin folds (`anthropic`, `openai-codex`, `pi-coding-agent`).
-A record written under any of them groups with the canonical agent instead of
-becoming a second one. Gemini stays a distinct id for older integrations, even
-though the current default-agent list no longer offers it. The `also accepts`
-column below is the folding, not a claim about `omarchy default agent` itself,
-which takes a smaller set.
+Every agent `omarchy default agent` accepts (twenty-four today) is known by
+name, plus the spellings that command itself folds — `claude-code`, `oh-my-pi`,
+`open-code`, `cursor`, `github-copilot`, `gemini`, `antigravity`, `kimi-code`,
+`qwen-code`, `deepseek`, `minimax`, `kiro`, `kilocode`, `devin-cli`, `ampcode`,
+`command-code`, `openrouter`, `muse-code` — and a few that only this plugin
+folds (`anthropic`, `openai-codex`, `pi-coding-agent`, `cursor-cli`,
+`google-antigravity`). A record written under any of them groups with the
+canonical agent instead of becoming a second one. `gemini` and its old
+spellings fold into `agy`: omarchy replaced the Gemini CLI with Antigravity and
+sends them there too, so the mark and the label follow.
 
-The bar chip draws each agent with omarchy's own mark, taken from
+The bar chip draws each agent with omarchy's own mark, and the card and the
+toast use the label omarchy's menu gives it, both taken from
 `setup.default.agent.*` in
-`/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc`: nine are brand glyphs
-in `/usr/share/fonts/omarchy/omarchy.ttf` (U+E901…U+E90D) and seven are Nerd
-Font glyphs (the six current Omarchy agents plus Gemini), exactly as omarchy's
-own menu draws them.
+`/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc`: twenty-three are brand
+glyphs in `/usr/share/fonts/omarchy/omarchy.ttf` (U+E901…U+E91F) and Copilot is
+the last one left on a Nerd Font glyph, exactly as omarchy's own menu draws
+them.
 
 | id | shown as | also accepts |
 |----|----------|--------------|
 | `pi` | Pi | `pi-coding-agent` |
-| `omp` | Oh My Pi | `oh-my-pi` |
 | `opencode` | OpenCode | `open-code` |
-| `claude` | Claude | `claude-code`, `anthropic` |
-| `codex` | Codex | `openai-codex` |
-| `copilot` | Copilot | `github-copilot` |
-| `crush` | Crush | |
-| `cursor-agent` | Cursor | `cursor`, `cursor-cli` |
-| `gemini` | Gemini | `gemini-cli` |
-| `agy` | Antigravity | `antigravity`, `google-antigravity` |
+| `omp` | omp | `oh-my-pi` |
 | `grok` | Grok | |
-| `hermes` | Hermes | |
-| `kimi` | Kimi | `kimi-code` |
-| `muse` | Muse | `muse-code`, `musecode` |
-| `openclaw` | OpenClaw | |
+| `codex` | Codex | `openai-codex` |
 | `ori` | Ori | `openrouter` |
+| `hermes` | Hermes | |
+| `openclaw` | OpenClaw | |
+| `cursor-agent` | Cursor CLI | `cursor`, `cursor-cli` |
+| `claude` | Claude | `claude-code`, `anthropic` |
+| `qwen` | Qwen Code | `qwen-code` |
+| `dsh` | DeepSeek Harness | `deepseek`, `deepseek-harness` |
+| `mcode` | MiniMax Code | `minimax`, `minimax-code` |
+| `kiro-cli` | Kiro CLI | `kiro` |
+| `freebuff` | Freebuff | |
+| `kilo` | Kilo | `kilocode`, `kilo-code` |
+| `devin` | Devin CLI | `devin-cli` |
+| `amp` | Amp | `ampcode` |
+| `commandcode` | Command Code | `command-code`, `cmdc` |
+| `agy` | Antigravity | `antigravity`, `antigravity-cli`, `gemini`, `gemini-cli`, `google-antigravity` |
+| `kimi` | Kimi | `kimi-code` |
+| `crush` | Crush | |
+| `muse` | Muse Code | `muse-code`, `musecode` |
+| `copilot` | Copilot | `github-copilot` |
 
 Anything else works too and is shown under its own id (no mark until one is
 given). Adding an agent is one line in the `AGENTS` table at the top of
 `Model.js`, carrying omarchy's own codepoint for it — plus one line in
 `Service.qml`'s `markScript` if you want the completion toast to carry that
 agent's icon too, since the toast icon is a generated SVG named after the id.
+The two tables are compared by `tests/security.py`, so an agent added to one
+and not the other fails the suite instead of showing up as a missing mark.
 
 ## Adding another agent
 

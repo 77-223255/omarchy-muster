@@ -57,9 +57,11 @@ Item {
   }
 
   // One line per agent: id, font family, codepoint. Kept in sync with
-  // Model.js's AGENTS table. Brand marks use omarchy's own font; Nerd Font
-  // marks use the monospace alias, which is the font the toast's glyph hint
-  // would resolve to anyway. Each agent gets the three state colours.
+  // Model.js's AGENTS table, in the same codepoint order, and
+  // tests/security.py fails if the two ever disagree. Brand marks use
+  // omarchy's own font; Nerd Font marks use the monospace alias, which is the
+  // font the toast's glyph hint would resolve to anyway. Each agent gets the
+  // three state colours.
   // Marks are SVG files with predictable names in a predictable directory, so
   // the write cannot be a plain redirection: a same-user writer that puts a
   // symlink at marks/pi.svg would otherwise have the long-lived shell truncate
@@ -125,17 +127,25 @@ Item {
     "mark omp omarchy E903 60",
     "mark grok omarchy E904 60",
     "mark codex omarchy E905 60",
+    "mark ori omarchy E909 60",
     "mark hermes omarchy E90A 60",
     "mark openclaw omarchy E90C 60",
     "mark cursor-agent omarchy E90D 60",
-    "mark ori omarchy E909 60",
-    "mark agy monospace F0AE2 54",
-    "mark claude monospace F06C4 54",
-    "mark copilot monospace F4B8 54",
-    "mark crush monospace F02D1 54",
-    "mark gemini monospace F0AE2 54",
-    "mark kimi monospace F06A9 54",
-    "mark muse monospace F06E4 54"
+    "mark claude omarchy E90E 60",
+    "mark qwen omarchy E910 60",
+    "mark dsh omarchy E911 60",
+    "mark mcode omarchy E912 60",
+    "mark kiro-cli omarchy E914 60",
+    "mark freebuff omarchy E916 60",
+    "mark kilo omarchy E917 60",
+    "mark devin omarchy E918 60",
+    "mark amp omarchy E919 60",
+    "mark commandcode omarchy E91A 60",
+    "mark agy omarchy E91C 60",
+    "mark kimi omarchy E91D 60",
+    "mark crush omarchy E91E 60",
+    "mark muse omarchy E91F 60",
+    "mark copilot monospace F4B8 54"
   ].join("\n")
 
   function writeMarks() {

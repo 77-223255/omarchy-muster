@@ -30,7 +30,11 @@ BarWidget {
   // instead of disappearing — a chip that vanishes is a chip you cannot click.
   //
   // One mark per agent that has a session, in the order the service sorted them
-  // (blocked first, then working), so whatever needs attention is on the left.
+  // (blocked first, then working), so whatever needs attention comes first. A
+  // vertical bar lists its widgets downwards, so there the marks run down the
+  // bar and travel up through the one slot the chip occupies; a horizontal bar
+  // runs them left to right and travels sideways. Either way every agent gets a
+  // mark: the chip is one slot wide (or tall) and the marks move through it.
   // The marks are omarchy's own, taken from the menu's `setup.default.agent.*`
   // entries: no invented logos.
   readonly property var chipMarks: {
@@ -43,7 +47,7 @@ BarWidget {
       marks.push(session)
     }
     if (marks.length === 0) marks.push(null)
-    return root.horizontal ? marks : marks.slice(0, 1)
+    return marks
   }
 
   readonly property color chipForeground: bar ? bar.barForeground : Commons.Color.foreground
@@ -71,9 +75,10 @@ BarWidget {
   // The slot is the padding; the mark is centred in it, as the tray's icons are.
   readonly property real markSlot: Style.bar.iconSlot
 
-  // Long content scrolls rather than pushing the bar around: the visible width
-  // is capped and the marks slide through it, the way omarchy's media widget
-  // runs a long track title.
+  // Long content scrolls rather than pushing the bar around: the visible run is
+  // capped and the marks slide through it, the way omarchy's media widget runs a
+  // long track title. A horizontal bar caps the width; a vertical one caps the
+  // height at a single slot, which is the room the bar gave the chip.
   readonly property real maxLabelWidth: Style.space(96)
   readonly property real labelWidth: Math.min(maxLabelWidth,
     Math.max(chipMarks.length * markSlot, chipRow.implicitWidth))
@@ -221,18 +226,46 @@ BarWidget {
     }
   }
 
+  // Both layouts draw the same mark, so the delegate is written once and shared:
+  // a vertical bar lays the marks out in a Column, a horizontal one in a Row.
+  // Each mark keeps the slot as its padding, as the tray's icons do, so two
+  // marks sit as far apart as two icons of the bar do.
+  Component {
+    id: markDelegate
+
+    Text {
+      required property var modelData
+      // A glyph mark sits in its slot, centred, like an icon on the bar. A
+      // record whose agent has no glyph shows its label instead, and that label
+      // keeps whatever width its text needs.
+      width: Math.max(root.markSlot, implicitWidth)
+      height: Math.max(root.markSlot, implicitHeight)
+      horizontalAlignment: Text.AlignHCenter
+      verticalAlignment: Text.AlignVCenter
+      textFormat: Text.PlainText
+      text: modelData === null ? Model.IDLE_GLYPH
+        : (modelData.agentIcon !== "" ? modelData.agentIcon : modelData.agentLabel)
+      color: modelData === null ? root.chipForeground : root.markColor(modelData.state)
+      font.family: modelData && modelData.agentFont === "omarchy" ? "omarchy" : root.chipFont
+      font.pixelSize: Style.bar.iconFont
+      renderType: Text.NativeRendering
+    }
+  }
+
   Item {
     id: labelClip
     anchors.centerIn: parent
-    width: root.labelWidth
-    height: chipRow.implicitHeight
+    // One slot: the room the bar gives a single icon. Horizontal grows sideways
+    // up to the cap; vertical keeps the slot and lets the marks travel through
+    // it, because growing downwards would push every widget below it.
+    width: root.horizontal ? root.labelWidth : root.markSlot
+    height: root.horizontal ? chipRow.implicitHeight : root.markSlot
     clip: true
 
     Row {
       id: chipRow
+      visible: root.horizontal
       anchors.verticalCenter: parent.verticalCenter
-      // The slots carry the padding, as the tray's do, so two marks sit as far
-      // apart as two icons of the bar do.
       spacing: 0
 
       readonly property bool needsScroll: root.horizontal && implicitWidth > labelClip.width
@@ -252,23 +285,31 @@ BarWidget {
 
       Repeater {
         model: root.chipMarks
+        delegate: markDelegate
+      }
+    }
 
-        delegate: Text {
-          required property var modelData
-          // A glyph mark sits in its slot, centred, like an icon on the bar. A
-          // record whose agent has no glyph shows its label instead, and that
-          // label keeps whatever width its text needs.
-          width: Math.max(root.markSlot, implicitWidth)
-          horizontalAlignment: Text.AlignHCenter
-          textFormat: Text.PlainText
-          text: modelData === null ? Model.IDLE_GLYPH
-            : (modelData.agentIcon !== "" ? modelData.agentIcon : modelData.agentLabel)
-          color: modelData === null ? root.chipForeground : root.markColor(modelData.state)
-          font.family: modelData && modelData.agentFont === "omarchy" ? "omarchy" : root.chipFont
-          font.pixelSize: Style.bar.iconFont
-          renderType: Text.NativeRendering
-          anchors.verticalCenter: parent.verticalCenter
-        }
+    Column {
+      id: chipColumn
+      visible: !root.horizontal
+      anchors.horizontalCenter: parent.horizontalCenter
+      spacing: 0
+
+      readonly property bool needsScroll: !root.horizontal && implicitHeight > labelClip.height
+
+      NumberAnimation on y {
+        running: chipColumn.needsScroll
+        loops: Animation.Infinite
+        duration: Math.max(6000, chipColumn.implicitHeight * 25)
+        from: labelClip.height
+        to: -chipColumn.implicitHeight
+        easing.type: Easing.Linear
+        onRunningChanged: if (!running) chipColumn.y = 0
+      }
+
+      Repeater {
+        model: root.chipMarks
+        delegate: markDelegate
       }
     }
   }
