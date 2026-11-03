@@ -12,11 +12,12 @@ pane when you do use one (tmux or herdr).
   accent while it runs, plain bar text when it is idle — so a mixed bar reads at
   a glance instead of turning one colour. The marks are omarchy's own — the
   ones its menu shows for `omarchy default agent` — so they are brand glyphs
-  rather than invented symbols. The window is deliberately short: a horizontal
-  bar caps the row and slides it sideways, a vertical bar keeps one slot and
-  runs the marks up through it, the way the media widget runs a long track
-  title — so a busy bar never pushes the clock around, and every agent gets a
-  mark however many are running. Always visible; a bell when nothing is
+  rather than invented symbols. The chip is one icon slot, in a bar of either
+  direction, and never grows with the number of sessions: from the second agent
+  on, the marks travel through that slot — sideways in a horizontal bar, up in a
+  vertical one — and wrap without a gap, the way the media widget runs a long
+  track title. So a busy bar never pushes the clock around, and every agent gets
+  a mark however many are running. Always visible; a bell when nothing is
   running, because a chip that disappears is a chip you cannot click.
 - **Panel** (click the chip) — one card per session: the agent's mark and the
   folder it is working in, then whatever the state has to say (the last prompt,

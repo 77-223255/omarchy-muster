@@ -50,6 +50,17 @@ BarWidget {
     return marks
   }
 
+  // The marks are drawn twice so the travel can wrap without a gap: the
+  // animation moves exactly one set and restarts, and the copy behind it means
+  // the slot is never empty at the seam. One mark is not repeated — there is
+  // nothing to travel past it.
+  readonly property var chipLoopMarks: chipMarks.length > 1
+    ? chipMarks.concat(chipMarks) : chipMarks
+
+  // One set of marks takes this long to pass, so every mark gets its moment
+  // whatever the count: two agents and ten agents both read at the same pace.
+  readonly property int chipTravelMs: Math.max(6000, chipMarks.length * 2500)
+
   readonly property color chipForeground: bar ? bar.barForeground : Commons.Color.foreground
 
   // Every mark carries the state of its own session, the way a panel card puts
@@ -75,16 +86,13 @@ BarWidget {
   // The slot is the padding; the mark is centred in it, as the tray's icons are.
   readonly property real markSlot: Style.bar.iconSlot
 
-  // Long content scrolls rather than pushing the bar around: the visible run is
-  // capped and the marks slide through it, the way omarchy's media widget runs a
-  // long track title. A horizontal bar caps the width; a vertical one caps the
-  // height at a single slot, which is the room the bar gave the chip.
-  readonly property real maxLabelWidth: Style.space(96)
-  readonly property real labelWidth: Math.min(maxLabelWidth,
-    Math.max(chipMarks.length * markSlot, chipRow.implicitWidth))
-
+  // Long content scrolls rather than pushing the bar around: the window is one
+  // slot in both directions, never wider or taller for a busier bar, and the
+  // marks travel through it the way omarchy's media widget runs a long track
+  // title. So the second agent already scrolls — the chip does not grow into its
+  // neighbours' room, and a bar with ten sessions still reads as one icon.
   implicitWidth: horizontal
-    ? labelWidth
+    ? markSlot
     : (bar ? bar.barSize : Style.bar.sizeHorizontal)
   implicitHeight: bar ? bar.barSize : Style.bar.sizeHorizontal
 
@@ -255,11 +263,11 @@ BarWidget {
   Item {
     id: labelClip
     anchors.centerIn: parent
-    // One slot: the room the bar gives a single icon. Horizontal grows sideways
-    // up to the cap; vertical keeps the slot and lets the marks travel through
-    // it, because growing downwards would push every widget below it.
-    width: root.horizontal ? root.labelWidth : root.markSlot
-    height: root.horizontal ? chipRow.implicitHeight : root.markSlot
+    // One slot, always: the room the bar gives a single icon. The marks travel
+    // through it — sideways in a horizontal bar, up in a vertical one — because
+    // growing the chip instead would push every widget beside (or below) it.
+    width: root.markSlot
+    height: root.markSlot
     clip: true
 
     Row {
@@ -273,9 +281,11 @@ BarWidget {
       NumberAnimation on x {
         running: chipRow.needsScroll
         loops: Animation.Infinite
-        duration: Math.max(6000, chipRow.implicitWidth * 25)
-        from: labelClip.width
-        to: -chipRow.implicitWidth
+        // Half of the row is the second copy, so one set is the distance that
+        // brings the row back to where it started.
+        duration: root.chipTravelMs
+        from: 0
+        to: -chipRow.implicitWidth / 2
         easing.type: Easing.Linear
         // Without this the row keeps whatever x it had when the scrolling
         // stopped (the list shrinking below the window is the common case),
@@ -284,7 +294,7 @@ BarWidget {
       }
 
       Repeater {
-        model: root.chipMarks
+        model: root.chipLoopMarks
         delegate: markDelegate
       }
     }
@@ -300,15 +310,15 @@ BarWidget {
       NumberAnimation on y {
         running: chipColumn.needsScroll
         loops: Animation.Infinite
-        duration: Math.max(6000, chipColumn.implicitHeight * 25)
-        from: labelClip.height
-        to: -chipColumn.implicitHeight
+        duration: root.chipTravelMs
+        from: 0
+        to: -chipColumn.implicitHeight / 2
         easing.type: Easing.Linear
         onRunningChanged: if (!running) chipColumn.y = 0
       }
 
       Repeater {
-        model: root.chipMarks
+        model: root.chipLoopMarks
         delegate: markDelegate
       }
     }
