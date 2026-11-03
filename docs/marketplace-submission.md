@@ -62,3 +62,31 @@ Automated Security Baseline comment, both updated on retry. A new listing is
 published only after a maintainer applies `approved-and-verified` to the exact
 validated commit. Fix problems in the repository or the issue itself — do not
 open a duplicate submission.
+
+## Update verification (a newer upstream commit)
+
+A later release is published through a verification request, not a second
+submission. Title:
+
+```
+[Verify]: Muster — verify latest update (<version>)
+```
+
+Body: exactly the six headings the parser reads — `### Verification action`,
+`### Plugin ID`, `### Repository URL`, `### Target commit`,
+`### Verification acknowledgment`, `### Standard installation acknowledgment` —
+with the full 40-character SHA of the commit being published and both
+acknowledgment boxes ticked.
+
+**No other `###` heading may appear.** The marketplace's
+`scripts/plugin-verification-request.mjs` scans every `###` heading in the
+issue, so a seventh one fails validation with *"Use the plugin verification
+issue form without changing its headings"* before the source or the security
+baseline is even looked at. Release notes therefore go in as ordinary **bold
+text** under the form, or as a comment — never as another heading.
+
+Editing the issue re-runs the routing workflow
+(`issues: [opened, edited, reopened, labeled, unlabeled]`), so a fixed body can
+be corrected in place; the retry posts a fresh validation and baseline comment.
+A maintainer still has to apply `approved-and-verified` to the exact validated
+commit.
