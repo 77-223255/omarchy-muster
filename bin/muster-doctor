@@ -27,9 +27,6 @@ declare -i ok=0 missing=0 optional=0
 rows=()
 
 # Anything printed may derive from a record another integration wrote, so it is
-# stripped of control bytes first: a terminal executes ANSI/OSC sequences, and a
-# record's project name can carry them.
-# Anything printed may derive from a record another integration wrote, so it is
 # stripped of control and format code points first: a terminal executes
 # ANSI/OSC sequences, and a record's project name can carry them. tr removes C0
 # and DEL; sed removes the UTF-8-encoded C1 and bidi ranges as whole sequences,
@@ -144,12 +141,6 @@ elif [[ -d $state_dir ]]; then
     record missing "record type" "$bad_type record(s) are not plain files; the reader refuses them"
   else
     record ok "record type" "records are plain files"
-  fi
-  linked_records=$(find -- "$state_dir" -maxdepth 1 -name '*.json' -type l 2>/dev/null | wc -l)
-  if [ "$linked_records" -gt 0 ]; then
-    record missing "record symlink" "$linked_records record(s) are symlinks; the reader refuses them"
-  else
-    record ok "record symlink" "no record is a symlink"
   fi
   oversized=$(find -- "$state_dir" -maxdepth 1 -name '*.json' -type f -size +64k 2>/dev/null | wc -l)
   if [ "$oversized" -gt 0 ]; then

@@ -1,0 +1,19 @@
+{
+  "chip.tooltipEmpty": "无智能体会话 · 点击查看详情",
+  "state.working": "运行中",
+  "state.blocked": "需要你",
+  "state.idle": "就绪",
+  "state.unknown": "未知",
+  "panel.nothingRunning": "暂无运行任务",
+  "panel.needsYouWorking": "%1 需要你  ·  %2 运行中",
+  "panel.workingReady": "%1 运行中  ·  %2 就绪",
+  "panel.empty": "暂无智能体会话。\n会话记录读取自 ~/.local/state/omarchy/muster/sessions/ — 桥接程序或钩子写入一条记录后，对应的智能体就会出现在这里。",
+  "settings.sound": "声音",
+  "settings.notification": "通知",
+  "alert.subjectAgent": "Muster  ·  %1",
+  "alert.finished": "运行完成",
+  "alert.needsInput": "需要你输入",
+  "alert.finishedFallback": "已完成",
+  "alert.testSubject": "Muster  ·  测试",
+  "alert.testBody": "测试提醒"
+}

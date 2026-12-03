@@ -4,20 +4,13 @@
 //
 // Writes one JSON session record per pi process into
 //   $XDG_STATE_HOME/omarchy/muster/sessions/  (default ~/.local/state/...)
-// which the `shienze.muster` Omarchy shell plugin watches. The plugin is
-// a pure display: it never talks to pi, it only reads records.
+// which the `shienze.muster` Omarchy shell plugin watches. The plugin is a pure
+// display: it only reads records. The record is the integration contract;
+// bin/muster-report is the shell-friendly writer for the other agents.
 //
-// The record is the integration contract. Anything that can write this shape
-// is a first-class agent to the widget — see bin/muster-report for a
-// shell-friendly writer aimed at the other agents omarchy ships.
-//
-// State mapping:
-//   working  → a run is in flight
-//   blocked  → pi is waiting on a user-facing prompt
-//   idle     → settled; waiting for the next prompt
-//
-// `completedRuns` is the alert trigger: it increments once per settled run, so
-// the watcher does not have to catch a working→idle transition mid-scan.
+// State mapping: working → a run is in flight; blocked → pi waits on a prompt;
+// idle → settled. `completedRuns` increments once per settled run, so the
+// watcher need not catch a working→idle transition mid-scan.
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -36,12 +29,9 @@ function stateBase() {
 	if (configured.startsWith("/")) return configured.replace(/\/+$/, "");
 	// XDG paths are absolute by definition. A relative one would put the state
 	// directory wherever the agent's cwd happens to be, and one starting with
-	// "-" would be read as an option by a tool that takes the path. The home
-	// fallback is checked the same way, and join() must never see an empty
-	// string: join("", ".local", "state") is ".local/state", a *relative* path,
-	// which is how this ended up writing a prompt-bearing record under the
-	// agent's cwd. With no absolute home the path names a directory that cannot
-	// be created, and the write fails instead of landing somewhere unintended.
+	// "-" would be read as an option. join() must never see an empty string:
+	// join("", ".local", "state") is relative. With no absolute home the path
+	// cannot be created, so the write fails instead of landing somewhere unintended.
 	const home = homedir();
 	return home.startsWith("/") ? join(home, ".local", "state") : "/nonexistent-home/.local/state";
 }
@@ -51,18 +41,15 @@ function stateDir() {
 }
 
 // Every component this plugin creates under the state home must be a real
-// directory owned by this user. mkdirSync({recursive:true}) and every later
-// open follow a symlinked component, so a same-user writer that drops a link at
-// …/omarchy/muster would move the whole sessions directory — records included
-// — out of the state home. One level is created at a time and re-checked, so an
-// existing directory is never reached through a link. The state home itself is
-// left alone: a user who symlinks XDG_STATE_HOME into a dotfiles repo did that
-// on purpose.
-// The leaf directory (dev:inode) captured when the state path was vetted. Every
-// write re-checks it, because the vetting happens once at session start while
-// the heartbeat keeps writing for as long as the session lives: a directory
-// renamed or replaced in between would otherwise receive the prompt without a
-// single check noticing.
+// directory owned by this user: mkdirSync({recursive:true}) and every later open
+// follow a symlinked component, so a link at …/omarchy/muster would move the
+// sessions directory, records included. One level is created and re-checked at a
+// time, so an existing directory is never reached through a link. The state home
+// itself is left alone: a deliberate dotfiles symlink is the user's choice.
+// The leaf (dev:inode) captured when the path was vetted is re-checked on every
+// write, because vetting happens once at session start while the heartbeat runs
+// for the session's life: a directory replaced in between would otherwise
+// receive the prompt unnoticed.
 let stateDirIdentity = "";
 
 function identityOf(path) {
@@ -90,11 +77,10 @@ function privateStateDir() {
 		const leaf = index === parts.length - 1;
 		let info = lstatSafe(current);
 		if (!info) {
-			// 0700 from the start: mkdirSync's mode is filtered through the
-			// process umask, and the chmod below repairs whatever it took off.
-			// The directory can appear between the lstat and the mkdir — another
-			// integration starting at the same moment — and that is not an error;
-			// only a mkdir failure that leaves nothing behind is.
+			// 0700 from the start: mkdirSync's mode is filtered through the process
+			// umask, and the chmod below repairs whatever it took off. The directory
+			// can appear between the lstat and the mkdir (another integration starting
+			// at the same moment); only a failure that leaves nothing behind is an error.
 			try {
 				mkdirSync(current, { mode: 0o700 });
 			} catch (error) {
@@ -106,11 +92,9 @@ function privateStateDir() {
 			throw new Error(`muster state path is not a directory owned by this user: ${current}`);
 		}
 		// Only the leaf holds records, so only the leaf is forced owner-only.
-		// `omarchy` is shared with every other omarchy plugin's state: tightening
-		// it would change a directory this plugin does not own, and demanding a
-		// mode on it would silently stop the bridge wherever that mode cannot be
-		// set. The intermediate directories only have to be real, owned and not
-		// symlinks, which is what the check above establishes.
+		// `omarchy` is shared with every other plugin's state: tightening it would
+		// change a directory this plugin does not own. The intermediate directories
+		// only have to be real, owned and not symlinks, which the check above does.
 		if (!leaf) continue;
 		try {
 			chmodSync(current, 0o700);
@@ -118,9 +102,9 @@ function privateStateDir() {
 			// Best effort; the check below decides whether the result is usable.
 		}
 		// A chmod that silently does nothing — a filesystem that does not enforce
-		// POSIX modes, such as FAT or some FUSE and network mounts — would leave
-		// the prompt readable by every local user. A wrong mode means the record
-		// is not written at all, instead of being leaked quietly.
+		// POSIX modes, such as FAT or some FUSE/network mounts — would leave the
+		// prompt readable by every local user. A wrong mode means no record is
+		// written at all, instead of being leaked quietly.
 		if ((lstatSync(current).mode & 0o777) !== 0o700) {
 			throw new Error(`muster state path is not owner-only: ${current}`);
 		}
@@ -183,15 +167,13 @@ function truncate(text, limit) {
 
 // --------------------------------------------------------------- window id
 //
-// The panel focuses the terminal a session lives in. hyprctl reports the PID
-// of the process that owns each window — normally the terminal emulator — so
-// walking our own parent chain finds it even when pi runs under a shell or
+// hyprctl reports the PID that owns each window — normally the terminal
+// emulator — so walking our own parent chain finds it even under a shell or
 // omarchy-launch-tui.
 //
-// A daemon-based multiplexer is the exception: herdr runs every pane under
-// `herdr server`, which is parented by systemd, so no ancestor owns a window.
-// Those sessions get `herdrPane` instead, and fall back to the focused window
-// (the herdr UI the prompt was typed in) for the window address itself.
+// A daemon-based multiplexer is the exception: herdr panes run under
+// `herdr server`, so no ancestor owns a window. Those sessions get `herdrPane`
+// and fall back to the focused window (the herdr UI the prompt was typed in).
 
 function parentChain(pid) {
 	const chain = [];
@@ -225,14 +207,44 @@ function activeWindowAddress() {
 }
 
 // The pane a herdr-managed agent runs in, read from the environment herdr
-// injects into the pane. Empty when pi is not inside herdr. Only a plain
-// pane id is accepted, so the value can ride to the shell as data.
+// injects. Only a plain pane id is accepted, and it must start with an
+// alphanumeric: `herdr agent focus "$2"` passes the id bare (herdr rejects a
+// `--` separator), so a leading `-` or `.` could be read as an option.
+// bin/muster-report and Model.js's safeHerdrPane hold the same shape.
 function herdrPane() {
 	if (String(process.env.HERDR_ENV || "") !== "1") return "";
 	const pane = String(process.env.HERDR_PANE_ID || "");
 	// Capped like every other field: an uncapped pane id would push the record
 	// past the 64 KiB the reader accepts and make the session vanish silently.
-	return /^[A-Za-z0-9:_.-]{1,64}$/.test(pane) ? pane : "";
+	return /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}$/.test(pane) ? pane : "";
+}
+
+// A multiplexer socket is an absolute path of plain segments: an empty, `.` or
+// `..` segment would select a different server, and a segment outside
+// [A-Za-z0-9._-] is a shape no writer or reader accepts. Only that shape is kept.
+//
+// The same rule is implemented three times on purpose — here, muster-report's
+// socket_path_ok() and Model.js's safeSocketPath() — because each writer
+// validates before it writes and none can call the others. A shared test table
+// pins all three; change them together.
+function socketPath(value) {
+	const text = String(value || "");
+	if (text.length === 0 || text.length > 256 || text.charAt(0) !== "/") return "";
+	const parts = text.slice(1).split("/");
+	for (const part of parts) {
+		if (part === "" || part === "." || part === "..") return "";
+		if (!/^[A-Za-z0-9._-]+$/.test(part)) return "";
+	}
+	return text;
+}
+
+// The socket of the herdr server this pane belongs to. A named herdr session
+// (`herdr --session work`) listens on its own socket, and the click command has
+// to point the herdr binary at it; empty in the default session. Only a plain
+// absolute path is kept, like every other value that reaches the click command.
+function herdrSocket() {
+	if (herdrPane() === "") return "";
+	return socketPath(process.env.HERDR_SOCKET_PATH || "");
 }
 
 // The tmux pane pi runs in, read from the environment tmux injects. Empty when
@@ -246,13 +258,11 @@ function tmuxPane() {
 
 // The tmux server socket, the first field of $TMUX
 // ("<socket>,<pid>,<session>"). Empty means the default server. Only a plain
-// absolute path is kept; a socket that is not one is dropped, because the pane
-// id alone still focuses the default server while a stray string would ride
-// into the click command.
+// absolute path is kept; a stray string would otherwise ride into the click
+// command, while the pane id alone still focuses the default server.
 function tmuxSocket() {
 	if (tmuxPane() === "") return "";
-	const socket = String(process.env.TMUX || "").split(",")[0];
-	return /^\/[A-Za-z0-9._/-]{0,255}$/.test(socket) ? socket : "";
+	return socketPath(String(process.env.TMUX || "").split(",")[0]);
 }
 
 function resolveWindow() {
@@ -338,11 +348,10 @@ function writeRecord() {
 	// write rather than publish a prompt somewhere else.
 	if (!stateDirIsPinned()) return;
 	// Stage in an exclusive, unpredictable temp file: the `wx` flag is
-	// O_CREAT|O_EXCL and refuses an existing path, including a symlink, while
-	// the random suffix cannot be predicted and pre-created. The previous
-	// `${recordFile}.tmp` was a predictable name opened with the default `w`
-	// flag, which follows a symlink and can truncate another file. The rename
-	// publishes the record atomically.
+	// O_CREAT|O_EXCL and refuses an existing path, including a symlink, and the
+	// random suffix cannot be predicted and pre-created. The old `${recordFile}.tmp`
+	// was predictable and opened with `w`, which follows a symlink and can truncate
+	// another file. The rename publishes atomically.
 	const payload = JSON.stringify(record);
 	// Every field is capped, so this is a backstop: a record the reader would
 	// refuse is never written in the first place.
@@ -424,6 +433,7 @@ function startSession(pi, ctx) {
 		pid: process.pid,
 		windowAddress: validWindowAddress(resolveWindow()),
 		herdrPane: herdrPane(),
+		herdrSocket: herdrSocket(),
 		tmuxPane: tmuxPane(),
 		tmuxSocket: tmuxSocket(),
 		updatedAt: Date.now(),
@@ -508,6 +518,7 @@ export default function (pi) {
 			lastPrompt: truncate(event?.prompt, 240),
 			windowAddress: validWindowAddress(resolveWindow()),
 			herdrPane: herdrPane(),
+			herdrSocket: herdrSocket(),
 			tmuxPane: tmuxPane(),
 			tmuxSocket: tmuxSocket(),
 		});

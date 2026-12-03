@@ -1,0 +1,19 @@
+{
+  "chip.tooltipEmpty": "No agent sessions · click for details",
+  "state.working": "working",
+  "state.blocked": "needs you",
+  "state.idle": "ready",
+  "state.unknown": "unknown",
+  "panel.nothingRunning": "NOTHING RUNNING",
+  "panel.needsYouWorking": "%1 NEEDS YOU  ·  %2 WORKING",
+  "panel.workingReady": "%1 WORKING  ·  %2 READY",
+  "panel.empty": "No agent sessions.\nRecords are read from ~/.local/state/omarchy/muster/sessions/ — an agent appears here once its bridge or hook writes one.",
+  "settings.sound": "Sound",
+  "settings.notification": "Notification",
+  "alert.subjectAgent": "Muster  ·  %1",
+  "alert.finished": "Run finished",
+  "alert.needsInput": "Needs your input",
+  "alert.finishedFallback": "finished",
+  "alert.testSubject": "Muster  ·  test",
+  "alert.testBody": "Test alert"
+}

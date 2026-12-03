@@ -3,5 +3,6 @@
 *.tmp
 *.log
 
-# dev-only scenario test; not shipped in the plugin
-/tests/
+# Python bytecode from the test suites
+__pycache__/
+*.pyc

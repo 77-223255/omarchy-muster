@@ -11,14 +11,14 @@ pane when you do use one (tmux or herdr).
   session's state — the urgent colour when that agent is blocked, the theme
   accent while it runs, plain bar text when it is idle — so a mixed bar reads at
   a glance instead of turning one colour. The marks are omarchy's own — the
-  ones its menu shows for `omarchy default agent` — so they are brand glyphs
-  rather than invented symbols. The chip is one icon slot, in a bar of either
-  direction, and never grows with the number of sessions: from the second agent
+  named glyphs in its brand font — rather than invented symbols. The chip is one
+  icon slot, in a bar of either direction, and never grows with the number of
+  sessions: from the second agent
   on, the marks travel through that slot — sideways in a horizontal bar, up in a
   vertical one — and wrap without a gap, the way the media widget runs a long
   track title. So a busy bar never pushes the clock around, and every agent gets
-  a mark however many are running. Always visible; a bell when nothing is
-  running, because a chip that disappears is a chip you cannot click.
+  a mark however many are running. Always visible; a double check when nothing
+  is running, because a chip that disappears is a chip you cannot click.
 - **Panel** (click the chip) — one card per session: the agent's mark and the
   folder it is working in, then whatever the state has to say (the last prompt,
   or the message when it is blocked). No agent name on the card — the mark says
@@ -65,13 +65,27 @@ Adding an agent is therefore also exact: write records. See
 omarchy plugin add https://github.com/77-223255/omarchy-muster.git --enable
 omarchy plugin enable shienze.muster left     # placement, if you skipped --enable
 
-# 2. the pi bridge
-ln -sfn ~/.config/omarchy/plugins/shienze.muster/pi/muster.ts \
-        ~/.pi/agent/extensions/muster.ts
+# 2. the pi bridge: add the plugin's own file to ~/.pi/agent/settings.json
+#    "extensions": ["~/.config/omarchy/plugins/shienze.muster/pi/muster.ts"]
 
 # 3. verify every dependency it shells out to
 ~/.config/omarchy/plugins/shienze.muster/bin/muster-doctor
 ```
+
+The `extensions` entry is the recommended way to load the bridge: it points at
+the plugin's own file, so `omarchy plugin update shienze.muster` updates the
+bridge in place, and removing the plugin cannot leave a dangling link behind.
+
+The older symlink still works:
+
+```bash
+ln -sfn ~/.config/omarchy/plugins/shienze.muster/pi/muster.ts \
+        ~/.pi/agent/extensions/muster.ts
+```
+
+Its one caveat: `omarchy plugin remove shienze.muster` deletes the target and
+leaves a broken symlink in `~/.pi/agent/extensions/`, so delete that file
+yourself.
 
 Restart pi for the bridge to load. Changing a `.qml` file hot-reloads the
 widget, but `Model.js` (a cached QML library) and the IPC target only change
@@ -98,7 +112,8 @@ omarchy plugin enable shienze.muster left
 ## Removal
 
 ```bash
-# 1. the pi bridge
+# 1. the pi bridge: delete its entry in ~/.pi/agent/settings.json's
+#    "extensions" array — or, if you used the symlink, remove the link
 rm -f ~/.pi/agent/extensions/muster.ts
 
 # 2. the shell plugin (removes the bar entry and the plugin directory)
@@ -152,8 +167,10 @@ that reaches a command line is held to a shape that cannot carry text:
 charset (`[A-Za-z0-9._-]`), `--pid` to digits because it reaches bash
 arithmetic, `--window` to `auto`/`none`/a hex address, `--state` to the four
 state words, `--herdr-pane` to a 64-character pane id, `--tmux-pane` to a `%`
-plus digits (or empty, outside tmux), and `--tmux-socket` to a plain absolute
-path (a value that is not one is dropped, not fatal).
+plus digits (or empty, outside tmux), and `--herdr-socket` / `--tmux-socket`
+to an absolute path of plain segments (each `[A-Za-z0-9._-]`, none empty, `.`
+or `..`). A socket that is not that shape is dropped, not fatal: the jump
+falls back to the default server.
 
 The path is vetted the same way: every component under the state home that
 this plugin creates must be a real directory owned by you, so a symlink dropped
@@ -174,7 +191,10 @@ an hour.
 The reader treats a record as untrusted: it refuses to follow a symlink,
 refuses anything that is not a plain file, and reads at most 64 KiB, so a
 record an agent writes cannot point the shell at another file, make it wait on
-a special file, or make it read without bound.
+a special file, or make it read without bound. The `quiet.json` read follows
+the same rule: only when an alert is about to ring, only a plain file you own,
+only a bounded read — a missing, unreadable or malformed file reads as "not
+silent", so a broken state file never costs an alert.
 
 ## Notification content
 
@@ -194,6 +214,23 @@ reserved for Omarchy's own confirmation toasts: it bypasses quiet and is
 dropped when silenced.) The state mark is sent with `--image`; the engine's
 `-i` is a themed icon name, not a file path.
 
+The chime follows the shell's own silence rules, not the toast alone: it stays
+quiet while Do Not Disturb is on (the shell persists it at
+`~/.local/state/omarchy/notifications/quiet.json`; the chime reads that file
+with a bounded `bash` check only when an alert is about to ring, never watches
+it — a FIFO or symlink planted there must not be able to block the long-lived
+shell) and while a real fullscreen window is on the focused monitor, where the
+shell silences cards too. Only the sound is gated — whether a card appears is
+still the shell's decision, and a `hyprctl` that fails is read as "not
+fullscreen" so a broken tool never costs an alert.
+
+A repeat completion updates its own card instead of stacking a second one: the
+sender prints the id it was given (`-p`) and the next alert for that session
+hands it back (`-r`); the key is the session's record, not the pid. If that
+update fails, the id is dropped and the alert is retried once as a new card, so
+a sender hiccup cannot silence that session forever — and a watchdog plus a
+16-item queue bound a sender that hangs or vanishes.
+
 ## Using it
 
 | Where | Action |
@@ -201,13 +238,28 @@ dropped when silenced.) The state mark is sent with `--image`; the engine's
 | Bar chip | left click = panel, middle click = test alert |
 | Panel card | left click = focus that session's terminal, right click = test alert |
 | Panel keys | `j`/`k` move, Enter focuses the selected card, `t` tests it, Esc closes |
-| IPC | `omarchy-shell shienze.muster <open\|close\|toggle\|test\|status>` |
+| IPC | `omarchy-shell shienze.muster <open\|close\|toggle\|test\|focus\|status>` |
 
 ```bash
 omarchy-shell shienze.muster status | jq '.details[]'
 # {"agent":"pi","state":"working","folder":"tiny-model-primitives",
-#  "pid":835161,"completedRuns":3,"window":"0x601dc3f347b0","pane":"","tmux":"%3"}
+#  "pid":835161,"completedRuns":3,"window":"0x601dc3f347b0","pane":"","herdrSocket":"",
+#  "tmux":"%3","tmuxSocket":"/tmp/tmux-1000/default"}
 ```
+
+`focus` jumps without the panel — the same code a card's left click runs — by
+the index `status` lists or by the address the session is focused by, so a
+keybinding can reach a session too:
+
+```bash
+omarchy-shell shienze.muster focus 0        # the first session status lists
+omarchy-shell shienze.muster focus w1:p2    # the session in that herdr pane
+omarchy-shell shienze.muster focus 0x601dc3f347b0
+```
+
+An IPC jump is throttled to one per second — the method is reachable by any
+same-user process and each jump spawns a shell, like a test alert. The panel's
+own card click is not throttled.
 
 ## Settings
 
@@ -219,8 +271,9 @@ Two toggles, in the panel and in `~/.config/omarchy/shell.json`:
 | `notifyEnabled` | `true` | Desktop notification when a run finishes |
 
 Everything else is deliberately internal — a widget whose alerts went quiet
-because of a stray setting is worse than one you tune by editing a line. They
-live at the top of `Service.qml`:
+because of a stray setting is worse than one you tune by editing a line. The
+service constants live at the top of `Service.qml`, the two sound constants in
+`Chime.qml`:
 
 | Constant | Value | Meaning |
 |----------|-------|---------|
@@ -229,6 +282,32 @@ live at the top of `Service.qml`:
 | `debounceMs` | `2000` | One alert per 2s: a completion inside the window is dropped |
 | `soundFile` | freedesktop `complete.oga` | |
 | `soundPlayer` | `paplay` | `pw-play` / `mpv` work too |
+
+## Motion
+
+The panel's content arrives with a short fade and a 6 px rise (cards staggered
+~30 ms apart, the whole reveal under 250 ms), and state changes cross-fade their
+rim and title rather than snap. Every duration goes through the shell's
+`Style.duration()`, so `omarchy toggle animations off` turns all of it into an
+instant state change — the working card's breathing rim included. Nothing
+animates while the panel is closed.
+
+## Language
+
+The panel, the chip's tooltip and the alert text follow the language picked
+under **Setup › Region › Language** live, the way the shell's own strings do:
+the catalogues in `i18n/` are read through the shell's `Commons.Translations`,
+and a missing entry falls back to English. English and Simplified Chinese
+(`zh-CN.json`) ship. Adding a language is one flat JSON file named for its
+Omarchy code (`da.json`, `pt-BR.json`, … —
+`$OMARCHY_PATH/default/i18n/locales.json` lists all fifty). Agent and product
+names, the `Muster` brand and paths stay untranslated, and a state word keeps
+its meaning rather than its spelling. `tests/security.py` holds the catalogues
+to each other — same keys, same `%1` placeholders, no empty value — and to the
+keys the QML actually asks for.
+
+The plugin's name and description in `manifest.json` are not translated: they
+are the shell's plugin list, not this plugin's own text.
 
 ## The record contract
 
@@ -248,11 +327,16 @@ One JSON object per session in
 | `pid` | owning process; also how duplicate records are collapsed |
 | `windowAddress` | Hyprland address; makes the notification's click focus that terminal |
 | `herdrPane` | herdr pane id (`w1:p6`); a herdr session's pane has no window of its own, so a click switches to it with `herdr agent focus` |
+| `herdrSocket` | herdr server socket (absolute path, from `$HERDR_SOCKET_PATH`); empty means the default session, and a named one (`herdr --session work`) needs it or the click would address the default server |
 | `tmuxPane` | tmux pane id (`%3`); a click selects the window and pane and moves the attached client to it |
 | `tmuxSocket` | tmux server socket (absolute path, from `$TMUX`); empty means the default server |
 | `updatedAt` | ms epoch; drives staleness (`staleAfterSec`) |
 | `completedRuns` | **the alert trigger** — increment once per finished run |
 | `seq` | monotonic writer counter, used to pick the freshest of two records for one pid |
+
+Both socket fields follow the same absolute-path rule as the CLI options. A
+writer that inherits one re-validates it before publishing; a value that is not
+that shape is stored empty rather than failing the write.
 
 The alert fires on a `completedRuns` **increase**, not on a state change, so a
 short run that goes `working → idle` between two scans still chimes exactly
@@ -260,51 +344,32 @@ once.
 
 ## The agents omarchy ships
 
-Every agent `omarchy default agent` accepts (twenty-four today) is known by
-name, plus the spellings that command itself folds — `claude-code`, `oh-my-pi`,
-`open-code`, `cursor`, `github-copilot`, `gemini`, `antigravity`, `kimi-code`,
-`qwen-code`, `deepseek`, `minimax`, `kiro`, `kilocode`, `devin-cli`, `ampcode`,
-`command-code`, `openrouter`, `muse-code` — and a few that only this plugin
-folds (`anthropic`, `openai-codex`, `pi-coding-agent`, `cursor-cli`,
-`google-antigravity`). A record written under any of them groups with the
+All twenty-two agent ids `omarchy default agent` accepts, plus its `local`
+entry, are known by name, along with the spellings that command itself folds —
+`claude-code`, `oh-my-pi`, `open-code`, `cursor`, `github-copilot`, `gemini`,
+`gemini-cli`, `antigravity`, `antigravity-cli`, `kimi-code`, `qwen-code`,
+`deepseek`, `deepseek-harness`, `minimax`, `minimax-code`, `kilocode`,
+`kilo-code`, `devin-cli`, `ampcode`, `openrouter`, `muse-code`, `musecode` —
+and a few that only this plugin folds (`anthropic`, `openai-codex`,
+`pi-coding-agent`, `cursor-cli`, `google-antigravity`, plus the retired `kiro`,
+`command-code` and `cmdc`). A record written under any of them groups with the
 canonical agent instead of becoming a second one. `gemini` and its old
 spellings fold into `agy`: omarchy replaced the Gemini CLI with Antigravity and
 sends them there too, so the mark and the label follow.
 
-The bar chip draws each agent with omarchy's own mark, and the card and the
-toast use the label omarchy's menu gives it, both taken from
-`setup.default.agent.*` in
-`/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc`: twenty-three are brand
-glyphs in `/usr/share/fonts/omarchy/omarchy.ttf` (U+E901…U+E91F) and Copilot is
-the last one left on a Nerd Font glyph, exactly as omarchy's own menu draws
-them.
+The ids and the aliases are `Model.js`'s `AGENTS` and `ALIASES` tables, which
+mirror the list `omarchy default agent`
+(`/usr/share/omarchy/bin/omarchy-default-agent`) prints. The marks are the
+named glyphs in `/usr/share/fonts/omarchy/omarchy.ttf` (U+E900–U+E923) plus
+Copilot's Nerd Font glyph; `tests/security.py` holds the mark tables to each
+other.
 
-| id | shown as | also accepts |
-|----|----------|--------------|
-| `pi` | Pi | `pi-coding-agent` |
-| `opencode` | OpenCode | `open-code` |
-| `omp` | omp | `oh-my-pi` |
-| `grok` | Grok | |
-| `codex` | Codex | `openai-codex` |
-| `ori` | Ori | `openrouter` |
-| `hermes` | Hermes | |
-| `openclaw` | OpenClaw | |
-| `cursor-agent` | Cursor CLI | `cursor`, `cursor-cli` |
-| `claude` | Claude | `claude-code`, `anthropic` |
-| `qwen` | Qwen Code | `qwen-code` |
-| `dsh` | DeepSeek Harness | `deepseek`, `deepseek-harness` |
-| `mcode` | MiniMax Code | `minimax`, `minimax-code` |
-| `kiro-cli` | Kiro CLI | `kiro` |
-| `freebuff` | Freebuff | |
-| `kilo` | Kilo | `kilocode`, `kilo-code` |
-| `devin` | Devin CLI | `devin-cli` |
-| `amp` | Amp | `ampcode` |
-| `commandcode` | Command Code | `command-code`, `cmdc` |
-| `agy` | Antigravity | `antigravity`, `antigravity-cli`, `gemini`, `gemini-cli`, `google-antigravity` |
-| `kimi` | Kimi | `kimi-code` |
-| `crush` | Crush | |
-| `muse` | Muse Code | `muse-code`, `musecode` |
-| `copilot` | Copilot | `github-copilot` |
+`kiro-cli` and `commandcode` are no longer selectable defaults, but the font
+keeps their glyphs (U+E914, U+E91A) for records written under them; `goose`,
+`mistral` and `phantombot` are the reverse, glyphs (U+E913, U+E915, U+E91B) with
+no default-agent id. `local` is label-only: omarchy draws `local.svg`, Muster
+shows "Local model" with no mark. `grok` stays "Grok" although the menu's
+`install.ai.cli.grok` row reads "Grok Build": the command still says "Grok".
 
 Anything else works too and is shown under its own id (no mark until one is
 given). Adding an agent is one line in the `AGENTS` table at the top of
@@ -321,15 +386,11 @@ and not the other fails the suite instead of showing up as a missing mark.
 ```bash
 report=~/.config/omarchy/plugins/shienze.muster/bin/muster-report
 
-printf '%s' "$PROMPT" | $report --agent claude --session "$SESSION_ID" \
-        --state working --name-fd 3 --prompt-fd 0 3<<<"$TITLE"
-printf '%s' "approve" | $report --agent claude --session "$SESSION_ID" \
-        --state blocked --message-fd 0
 $report --agent claude --session "$SESSION_ID" --state idle --completed  # chime + popup
-$report --agent claude --session "$SESSION_ID" --remove
 ```
 
-Everything you would otherwise type goes in on a file descriptor —
+`$report --help` lists every option, including the descriptor and multiplexer
+overrides. Everything you would otherwise type goes in on a file descriptor —
 `--prompt-fd`, `--message-fd`, `--name-fd`, `--cwd-fd` — never as an argument,
 because a command line is world-readable through `/proc/<pid>/cmdline` while
 the process runs. `0` is stdin; any other descriptor works too, and a here-string
@@ -342,10 +403,11 @@ Hyprland client list, so the notification's click focuses the right terminal
 without extra plumbing. A multiplexer hides the pane from that window: the pane's
 process either has no window in its ancestry (herdr's parent is the
 `herdr server` daemon) or the window belongs to the server, not the pane.
-Inside herdr the report records `$HERDR_PANE_ID`; inside tmux it records
-`$TMUX_PANE` and the socket from `$TMUX`, so the click moves the multiplexer to
-that pane as well as focusing the terminal. `--herdr-pane`, `--tmux-pane` and
-`--tmux-socket` override the environment when a wrapper knows better. A pane id
+Inside herdr the report records `$HERDR_PANE_ID` and `$HERDR_SOCKET_PATH`;
+inside tmux it records `$TMUX_PANE` and the socket from `$TMUX`, so the click
+moves the multiplexer to that pane as well as focusing the terminal.
+`--herdr-pane`, `--herdr-socket`, `--tmux-pane` and `--tmux-socket` override
+the environment when a wrapper knows better. A pane id
 is stable for the life of the pane, so a later report that carries no pane
 (a hook with no multiplexer in its environment) keeps the one already in the
 record instead of erasing it. A Claude Code `Stop` hook is then one line:
@@ -365,9 +427,22 @@ There is no unified agent-state hook to plug into. What exists is adjacent:
   them, for window rules and themes). That is a reliable "this is an
   omarchy-launched agent window" signal, but it says nothing about which agent
   it is or whether it is working — and `--inline` skips it.
+- `omarchy agent logo <id>` prints the path of the agents panel's SVG mark for
+  that id (falling back to `local.svg` when the panel has no asset for it). The
+  panel's asset set covers only about thirty ids, and has none for `pi`, `omp`,
+  `ori`, `crush`, `freebuff`, `kilo` or `amp` — which is why the chip's marks
+  are the font's named glyphs rather than those SVGs.
+- `omarchy agent resume` arms a resume at the next login (or on every login),
+  restoring a session rather than reporting its live state.
 - `~/.config/omarchy/hooks/<event>.d/` are lifecycle hooks only:
   `battery-low`, `font-set`, `post-boot`, `post-update`, `pre-refresh-pacman`,
   `theme-set`. None of them fire on agent activity.
+- Omarchy now installs herdr's agent integrations
+  (`omarchy-agent-integrate-herdr`), so an agent it sets up reports its
+  lifecycle state to herdr; that state lives in herdr (`herdr agent list`), not
+  in a file the shell can read. It tells herdr the state of each integrated
+  session, but it is not a substitute for the bar widget: Muster still needs its
+  own record.
 - `omarchy-agent-usage-<agent>` *is* a unified plugin interface, but for quota:
   one collector per agent, writing one JSON record that `omarchy.agents` reads.
   This plugin deliberately mirrors that shape for live state.
@@ -378,13 +453,43 @@ has not. Either way the sink is the same one-line call above.
 
 ## Security checks
 
-`python3 tests/security.py` runs the adversarial suite distilled from the
-[agent-security-playbook](https://github.com/77-223255/agent-security-playbook):
-shellcheck, semgrep, gitleaks and qmllint, then hostile umask and permission
-repair, symlink/FIFO/oversized records, argv and arithmetic injection, lock
-concurrency and timeout, a 10 000-file listing, and the exact QML read, setup
-and mark scripts. It uses temporary state homes and never touches the installed
-plugin's records.
+`python3 tests/security.py` is the adversarial suite distilled from the
+[agent-security-playbook](https://github.com/77-223255/agent-security-playbook).
+It uses temporary state homes and never touches the installed plugin's records.
+Its gates are:
+
+- the static tools — shellcheck, semgrep, gitleaks and qmllint, plus `omarchy
+  plugin validate` where Omarchy is installed;
+- the writer and reader under attack — hostile umask and permission repair,
+  symlink/FIFO/oversized records, argv and arithmetic injection, lock
+  concurrency and timeout, a 10 000-file listing, and the exact QML read, setup
+  and mark scripts;
+- the chime and the sender — the quiet-flag read's shape and HOME-based path,
+  the 8 s watchdog and 16-item queue, and the `-p`/`-r` retry;
+- catalogue parity — both `i18n/` catalogues carry the same keys and `%1`
+  placeholders, and every key the QML asks for is in `en.json`;
+- the three-way socket-validator table — the same accept/reject set run through
+  bash's `socket_path_ok`, `pi/muster.ts`'s `socketPath` and `Model.js`'s
+  `safeSocketPath`.
+
+Where the machine can also render it, `omarchy agent look plugin` runs under a
+Wayland session and fails on any QML error.
+
+`python3 tests/click-targets.py` is the other suite, and it runs against the
+desktop rather than a temporary state home: it creates one session in each of
+the three shapes a session can be jumped to — a plain terminal (Hyprland focuses
+the window), a tmux pane (the session is pointed at its window and pane) and a
+herdr pane (the server focuses it, over the session's own socket) — drives the
+`focus` IPC method, which is the code a card's left click and a notification's
+click run, and checks that the jump actually landed. Each case is skipped when
+its tool is missing (`hyprctl`, `tmux`, `herdr` + `pi`), and every fixture is
+removed at the end: records through `muster-report --remove`, the tmux server by
+killing it, the herdr session by stopping it. `--only tmux` runs one case and
+`--keep` leaves the fixtures behind.
+
+A `--` separator in the herdr focus call used to make every herdr jump a silent
+no-op (herdr's parser rejects it, and the step ends in `|| true`); the live suite
+is what caught it, and it is now what keeps it caught.
 
 ## Dependencies
 
@@ -394,15 +499,16 @@ extension must be TypeScript.
 
 | Piece | Language | Depends on |
 |-------|----------|-----------|
-| `Service.qml`, `BarWidget.qml`, `Panel.qml`, `Record.qml` | QML | omarchy shell (Quickshell, Qt 6), `bash`, `find`, `sort`, `head`, `stat`, `dd`, `mkdir`, `chmod`, `timeout`, `hyprctl`, `head`, `od`, `inotifywait` (optional), `tmux` / `herdr` (optional; only for a session inside them) |
+| `Service.qml`, `BarWidget.qml`, `Panel.qml`, `Record.qml`, `Chime.qml` | QML | omarchy shell (Quickshell, Qt 6), plus the host tools `muster-doctor` checks |
 | `Model.js` | JavaScript (QML engine) | nothing |
 | `pi/muster.ts` | TypeScript | pi's bundled Bun runtime; node builtins only, zero npm packages |
-| `bin/muster-report` | Bash | `jq`, `flock`, `stat`, `dd`, `mv`, `chmod`, `tr`, `cut`, `date`, `wc`, `awk`, `cat`, `head`, `od`, `rm`, `hyprctl` |
+| `bin/muster-report` | Bash | `jq`, `flock`, `awk` and coreutils |
 | alerts | — | `paplay` (or `pw-play`/`mpv`) and `omarchy-notification-send` |
 
-`bin/muster-doctor` checks all of these (`--json` for machines) and exits
-non-zero when a required one is missing. An unlinked pi bridge is reported as
-optional, not missing: the bridge is only needed if you use pi.
+`bin/muster-doctor` is the exhaustive list: it checks every tool these pieces
+shell out to (`--json` for machines) and exits non-zero when a required one is
+missing. An unlinked pi bridge is reported as optional, not missing: the bridge
+is only needed if you use pi.
 
 Rust would not help here. It cannot be a Quickshell plugin or a pi extension,
 so a compiled component could only be a separate daemon with a socket — which
@@ -427,14 +533,17 @@ its own small plugin, not here.
 |------|---------|
 | `manifest.json` | plugin manifest (`service` + `bar-widget`) |
 | `Service.qml` | singleton: watch records, sort sessions, fire alerts |
+| `Chime.qml` | completion chime: silence rules, fullscreen probe, watchdog and queue |
 | `BarWidget.qml` | bar chip, settings push, IPC |
 | `Panel.qml` | session panel and the two toggles |
 | `Record.qml` | one watched session record |
 | `Model.js` | record normalization, ordering, agent names and marks |
+| `i18n/en.json`, `i18n/zh-CN.json` | the plugin's own strings, one flat catalogue per Omarchy language code |
 | `pi/muster.ts` | pi → record bridge |
 | `bin/muster-report` | record writer for other agents |
 | `bin/muster-doctor` | dependency check |
 | `tests/security.py` | adversarial security checks from the playbook |
+| `tests/click-targets.py` | live jump test for the three targets: window, tmux pane, herdr pane |
 | `assets/` | README screenshots |
 | `preview.png` | root listing card for the marketplace (optional) |
 | `docs/submission-body.md` | the exact issue body for a marketplace listing |

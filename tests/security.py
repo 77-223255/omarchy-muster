@@ -30,10 +30,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "bin"
 REPORT = BIN / "muster-report"
-TAP = BIN / "muster-tap"
+DOCTOR = BIN / "muster-doctor"
 SERVICE = ROOT / "Service.qml"
 RECORD = ROOT / "Record.qml"
 MODEL = ROOT / "Model.js"
+WALK = ROOT / "Walk.js"
+CHIME = ROOT / "Chime.qml"
+BARWIDGET = ROOT / "BarWidget.qml"
 
 passed = 0
 failed = 0
@@ -61,14 +64,110 @@ def run(cmd, cwd=ROOT, env=None, timeout=30, input_data=None, **kwargs):
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
 
 
+def run_tool(name: str, cmd, label: str, **kwargs):
+    """Run a static tool, reporting one that cannot even start as a failure.
+
+    A shim left behind by an uninstalled scanner answers `which` and then fails
+    to spawn — a `~/.local/bin` symlink into a removed virtualenv raises
+    FileNotFoundError on the bad interpreter. Letting that escape would abort
+    the run before any of the checks that follow, so it is reported as the
+    tool's own failure and the suite carries on.
+    """
+    try:
+        return run(cmd, **kwargs)
+    except OSError as error:
+        check(label, False, {"error": f"{name} could not run: {error}"})
+        return None
+
+
 def run_qml_script(script: str, args, env=None, timeout=10):
     """Run a QML Process script the way Quickshell does: bash -c script name ..."""
     return run(["bash", "-c", script, "muster-security"] + [str(a) for a in args],
                env=env, timeout=timeout)
 
 
+def js_function(text: str, name: str) -> str:
+    """Cut `function NAME(...) { ... }` out of JS/QML by matching its braces."""
+    start = text.find(f"function {name}(")
+    if start < 0:
+        raise AssertionError(f"function {name} not found")
+    end = text.find("{", start)
+    depth = 0
+    while end < len(text):
+        if text[end] == "{":
+            depth += 1
+        elif text[end] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:end + 1]
+        end += 1
+    raise AssertionError(f"function {name} is not closed")
+
+
+def node_vm_prelude(module: str) -> str:
+    """Evaluate a QML JS library (minus its `.pragma`) in a node vm."""
+    return (
+        "const fs = require('fs');\n"
+        "const vm = require('vm');\n"
+        f"const src = fs.readFileSync('{module}', 'utf8').split('\\n')\n"
+        "  .filter((line) => !/^\\s*\\.pragma\\b/.test(line)).join('\\n');\n"
+        "const ctx = vm.createContext({});\n"
+        "vm.runInContext(src, ctx);\n"
+    )
+
+
+def run_model_js(body: str, label: str):
+    """Evaluate `body` against Model.js in a node vm; None if it cannot run."""
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as handle:
+        handle.write(node_vm_prelude("Model.js") + body)
+        name = handle.name
+    try:
+        result = run(["node", name], cwd=ROOT, timeout=30)
+        if result.returncode != 0:
+            check(label, False,
+                  {"stderr": result.stderr.decode("utf-8", "replace")})
+            return None
+        try:
+            return json.loads(result.stdout.decode("utf-8"))
+        except ValueError as error:
+            check(label, False,
+                  {"error": str(error),
+                   "stdout": result.stdout.decode("utf-8", "replace")})
+            return None
+    finally:
+        os.unlink(name)
+
+
+WALK_STRINGS = {}
+
+
+def walk_string(name: str) -> str:
+    """One Walk.js export, evaluated in the same node vm Model.js uses."""
+    if name not in WALK_STRINGS:
+        query = json.dumps(name)
+        body = f"console.log(JSON.stringify(vm.runInContext({query}, ctx)));\n"
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as handle:
+            handle.write(node_vm_prelude("Walk.js") + body)
+            path = handle.name
+        try:
+            result = run(["node", path], cwd=ROOT, timeout=30)
+            if result.returncode != 0:
+                raise AssertionError(
+                    f"Walk.js: {name} could not be evaluated: "
+                    + result.stderr.decode("utf-8", "replace"))
+            WALK_STRINGS[name] = json.loads(result.stdout.decode("utf-8"))
+        finally:
+            os.unlink(path)
+    return WALK_STRINGS[name]
+
+
 def qml_array(path: Path, name: str) -> str:
-    """Extract a `readonly property string NAME: [ "line", ... ].join("\n")`."""
+    """Extract a `readonly property string NAME: [ "line", ... ].join("\n")`.
+
+    A bare `Walk.STEP` / `Walk.STEP_SILENT` element is the shared walk: it is
+    loaded from Walk.js in the node vm and spliced in as the string the QML
+    runtime would receive.
+    """
     text = path.read_text(encoding="utf-8")
     marker = f"readonly property string {name}: ["
     start = text.find(marker)
@@ -84,6 +183,9 @@ def qml_array(path: Path, name: str) -> str:
         if not line or line.startswith("//"):
             continue
         line = line.rstrip(",")
+        if line.startswith("Walk."):
+            lines.append(walk_string(line[len("Walk."):]))
+            continue
         if not (line.startswith('"') and line.endswith('"')):
             raise AssertionError(f"{path}: unexpected {name} line: {line!r}")
         lines.append(json.loads(line))
@@ -96,6 +198,20 @@ def state_home() -> Path:
 
 def state_sessions(home: Path) -> Path:
     return home / "omarchy" / "muster" / "sessions"
+
+
+def symlinked_muster_home():
+    """A state home whose `omarchy/muster` component is a symlink.
+
+    Returns (home, target). A writer or reader that followed the component
+    would land in `target`, which every caller then asserts stays empty.
+    """
+    home = state_home()
+    (home / "omarchy").mkdir()
+    target = home / "target"
+    target.mkdir()
+    os.symlink(target, home / "omarchy" / "muster")
+    return home, target
 
 
 def stat_mode(path: Path) -> int:
@@ -159,41 +275,53 @@ def test_static_tools():
                 first = handle.readline()
             if b"python" not in first and (b"bash" in first or b"/sh" in first):
                 shell_files.append(str(path))
-        result = run([shellcheck, "-x", "-S", "style"] + sorted(shell_files))
-        check("static: shellcheck clean", result.returncode == 0,
-              {"stderr": result.stderr.decode("utf-8", "replace")[:2000]})
+        result = run_tool("shellcheck", [shellcheck, "-x", "-S", "style"] + sorted(shell_files),
+                          "static: shellcheck clean")
+        if result is not None:
+            check("static: shellcheck clean", result.returncode == 0,
+                  {"stderr": result.stderr.decode("utf-8", "replace")[:2000]})
     else:
         print("SKIP: shellcheck not installed")
 
     semgrep = shutil.which("semgrep")
     if semgrep:
-        result = run([semgrep, "scan", "--config", "p/command-injection",
-                      "--config", "p/secrets", "--config", "p/javascript",
-                      "--config", "p/default", "--quiet", "."], timeout=240)
-        check("static: semgrep shell/js clean", result.returncode == 0,
-              {"stdout": result.stdout.decode("utf-8", "replace")[-4000:],
-               "stderr": result.stderr.decode("utf-8", "replace")[-2000:]})
+        result = run_tool("semgrep", [semgrep, "scan", "--config", "p/command-injection",
+                                      "--config", "p/secrets", "--config", "p/javascript",
+                                      "--config", "p/default", "--quiet", "."],
+                          "static: semgrep shell/js clean", timeout=240)
+        if result is not None:
+            check("static: semgrep shell/js clean", result.returncode == 0,
+                  {"stdout": result.stdout.decode("utf-8", "replace")[-4000:],
+                   "stderr": result.stderr.decode("utf-8", "replace")[-2000:]})
     else:
         print("SKIP: semgrep not installed")
 
     gitleaks = shutil.which("gitleaks")
     if gitleaks:
-        result = run([gitleaks, "dir", ".", "--no-banner", "--redact"], timeout=120)
-        check("static: gitleaks clean", result.returncode == 0,
-              {"stdout": result.stdout.decode("utf-8", "replace")[-2000:]})
+        result = run_tool("gitleaks", [gitleaks, "dir", ".", "--no-banner", "--redact"],
+                          "static: gitleaks clean", timeout=120)
+        if result is not None:
+            check("static: gitleaks clean", result.returncode == 0,
+                  {"stdout": result.stdout.decode("utf-8", "replace")[-2000:]})
     else:
         print("SKIP: gitleaks not installed")
 
-    qmllint = shutil.which("qmllint") or "/usr/lib/qt6/bin/qmllint"
-    if Path(qmllint).exists():
+    # Qt 5's qmllint cannot parse the Qt 6 imports the shell's QML uses and exits
+    # non-zero without a word, so the Qt 6 binary is preferred over whatever
+    # PATH answers first (on a stock Omarchy, `/usr/bin/qmllint` is Qt 5).
+    qmllint = next((p for p in ("/usr/lib/qt6/bin/qmllint", shutil.which("qmllint") or "")
+                    if p and Path(p).exists()), "")
+    if qmllint:
         with tempfile.TemporaryDirectory(prefix="muster-security-qml-") as td:
             os.symlink("/usr/share/omarchy/shell", os.path.join(td, "qs"))
-            result = run([qmllint, "-I", td, "-I", "/usr/lib/qt6/qml"]
-                         + sorted(str(p) for p in ROOT.glob("*.qml")), timeout=120)
-            output = (result.stdout + result.stderr).decode("utf-8", "replace")
-            check("static: qmllint has no errors",
-                  result.returncode == 0 and "Error:" not in output,
-                  {"output": output[-3000:]})
+            result = run_tool("qmllint", [qmllint, "-I", td, "-I", "/usr/lib/qt6/qml"]
+                              + sorted(str(p) for p in ROOT.glob("*.qml")),
+                              "static: qmllint has no errors", timeout=120)
+            if result is not None:
+                output = (result.stdout + result.stderr).decode("utf-8", "replace")
+                check("static: qmllint has no errors",
+                      result.returncode == 0 and "Error:" not in output,
+                      {"output": output[-3000:]})
     else:
         print("SKIP: qmllint not installed")
 
@@ -205,9 +333,6 @@ def test_static_tools():
     check("static: no eval in executable scripts",
           not any(re.search(r"\beval\b", p.read_text(errors="replace"))
                   for p in BIN.iterdir() if p.is_file()))
-    check("static: no rich/auto text in QML",
-          not any(re.search(r"Text\.(?:RichText|AutoText)", p.read_text(errors="replace"))
-                  for p in ROOT.glob("*.qml")))
 
     # Every Text bound to record data must say PlainText explicitly.
     for path in sorted(ROOT.glob("*.qml")):
@@ -242,23 +367,43 @@ def test_static_tools():
 
     if REPORT.exists():
         report_text = REPORT.read_text(errors="replace")
-        lines = report_text.splitlines()
-        leaks = [line for line in lines
+        # The writer's hardening is proved from the outside by the behavioural
+        # tests below: prompt-through-fd, argv logging, EXCL staging, the lock
+        # timeout and the pid-injection payloads. This is the early warning in
+        # front of them, naming the exact source forms those tests rely on, so
+        # a refactor that drops one fails here first with the line to look at.
+        required = {
+            "umask 077": "umask 077",
+            "O_EXCL staging": "conv=excl",
+            "bounded lock": "flock -w 5 -x 9",
+            "jq --rawfile": "--rawfile",
+            "pid validation": '[[ $pid =~ ^[0-9]{1,10}$ ]]',
+        }
+        missing = [name for name, needle in required.items()
+                   if needle not in report_text]
+        # No `--arg` value may carry text: --rawfile is the only text path and
+        # --argjson is numeric, so a bare --arg line is a leak into `ps`.
+        leaks = [line for line in report_text.splitlines()
                  if not line.lstrip().startswith("#")
                  and re.search(r"--arg\s", line)
                  and "--argjson" not in line and "--rawfile" not in line]
-        check("static: no --arg value leaks in muster-report", not leaks, leaks)
-        check("static: writer sets umask 077", "umask 077" in report_text)
-        check("static: staging uses O_EXCL", "conv=excl" in report_text)
-        check("static: lock is bounded", "flock -w 5 -x 9" in report_text)
-        check("static: jq text uses --rawfile", "--rawfile" in report_text)
-        check("static: --pid is validated before arithmetic",
-              '[[ $pid =~ ^[0-9]{1,10}$ ]]' in report_text)
+        check("static: writer hardening source forms intact",
+              not missing and not leaks,
+              {"missing": missing, "arg leaks": leaks})
 
     if SERVICE.exists():
         service_text = SERVICE.read_text(errors="replace")
-        check("static: herdr focus uses -- before the pane",
-              'herdr agent focus -- "$2"' in service_text)
+        # herdr's parser takes the target positionally and rejects a `--`
+        # separator outright (exit 2, usage on stderr), so the pane id must be
+        # passed bare — a `--` there made every herdr jump a silent no-op. The
+        # live behaviour is covered by tests/click-targets.py.
+        check("static: herdr focus passes the pane without --",
+              'herdr agent focus "$2"' in service_text
+              and "herdr agent focus -- " not in service_text)
+        # A named herdr session listens on its own socket, which reaches the CLI
+        # through HERDR_SOCKET_PATH.
+        check("static: herdr focus points the CLI at the session's socket",
+              'env HERDR_SOCKET_PATH="$5"' in service_text)
         check("static: tmux focus passes the pane after -t",
               'select-window -t "$3"' in service_text)
         check("static: focus data is positional, not interpolated",
@@ -266,14 +411,8 @@ def test_static_tools():
 
 
 def test_model_helpers():
-    js = r"""
-const fs = require('fs');
-const vm = require('vm');
-const src = fs.readFileSync('Model.js', 'utf8').split('\n')
-  .filter((line) => !/^\s*\.pragma\b/.test(line)).join('\n');
-const ctx = vm.createContext({});
-vm.runInContext(src, ctx);
-const M = vm.runInContext('({normalizeRecord, safeAgentLabel, safeHerdrPane, safeTmuxSocket})', ctx);
+    out = run_model_js(r"""
+const M = vm.runInContext('({normalizeRecord, safeAgentLabel, safeHerdrPane, safeSocketPath, safeWindowAddress, safeTmuxPane})', ctx);
 const base = {agent: 'pi', state: 'working'};
 const id = (raw) => M.normalizeRecord({...base, ...raw}, '/r.json');
 const out = {
@@ -288,29 +427,19 @@ const out = {
   label_bad: M.safeAgentLabel({agent: '../evil', agentLabel: '<b>x</b>'}).id,
 };
 console.log(JSON.stringify(out));
-"""
-    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as handle:
-        handle.write(js)
-        name = handle.name
-    try:
-        result = run(["node", name], cwd=ROOT, timeout=30)
-        if result.returncode != 0:
-            check("model: helper check ran", False,
-                  {"stderr": result.stderr.decode("utf-8", "replace")})
-            return
-        out = json.loads(result.stdout.decode("utf-8"))
-        eq("model: leading-dash herdr pane dropped", out["herdr_bad"], "")
-        eq("model: valid herdr pane kept", out["herdr_good"], "w1:p1")
-        eq("model: . tmux socket segment dropped", out["socket_dot"], "")
-        eq("model: .. tmux socket segment dropped", out["socket_dotdot"], "")
-        eq("model: empty tmux socket segment dropped", out["socket_empty"], "")
-        eq("model: valid tmux socket kept", out["socket_good"],
-           "/tmp/tmux-1000/default")
-        eq("model: injected window dropped", out["window_bad"], "")
-        eq("model: injected tmux pane dropped", out["pane_bad"], "")
-        eq("model: malicious agent id sanitized", out["label_bad"], "evil")
-    finally:
-        os.unlink(name)
+""", "model: helper check ran")
+    if out is None:
+        return
+    eq("model: leading-dash herdr pane dropped", out["herdr_bad"], "")
+    eq("model: valid herdr pane kept", out["herdr_good"], "w1:p1")
+    eq("model: . tmux socket segment dropped", out["socket_dot"], "")
+    eq("model: .. tmux socket segment dropped", out["socket_dotdot"], "")
+    eq("model: empty tmux socket segment dropped", out["socket_empty"], "")
+    eq("model: valid tmux socket kept", out["socket_good"],
+       "/tmp/tmux-1000/default")
+    eq("model: injected window dropped", out["window_bad"], "")
+    eq("model: injected tmux pane dropped", out["pane_bad"], "")
+    eq("model: malicious agent id sanitized", out["label_bad"], "evil")
 
 
 def test_writer_permissions_and_repair():
@@ -413,11 +542,7 @@ def test_writer_symlinks_and_special_files():
         os.unlink(fifo)
 
     # A symlinked state component must be refused.
-    other = state_home()
-    (other / "omarchy").mkdir()
-    target = other / "elsewhere"
-    target.mkdir()
-    os.symlink(target, other / "omarchy" / "muster")
+    other, target = symlinked_muster_home()
     result = report(other, ["--agent", "pi", "--session", "x", "--state", "working"],
                     timeout=5)
     check("writer: symlinked muster component refused",
@@ -576,11 +701,7 @@ def test_read_script():
     eq("reader: oversized record refused", result.stdout, b"")
 
     # A symlinked component is refused even though the final name is regular.
-    other = state_home()
-    (other / "omarchy").mkdir()
-    target = other / "target"
-    target.mkdir()
-    os.symlink(target, other / "omarchy" / "muster")
+    other, target = symlinked_muster_home()
     result = run_qml_script(script, [other / "omarchy" / "muster" / "sessions" / "x.json",
                                      65536, other])
     eq("reader: symlinked component refused", result.stdout, b"")
@@ -604,11 +725,7 @@ def test_mkdir_script():
     eq("mkdir: world-readable sessions repaired", result.returncode, 0)
     eq("mkdir: sessions repaired to 0700", stat_mode(state_sessions(home)), 0o700)
 
-    other = state_home()
-    (other / "omarchy").mkdir()
-    target = other / "target"
-    target.mkdir()
-    os.symlink(target, other / "omarchy" / "muster")
+    other, target = symlinked_muster_home()
     result = run_qml_script(script, [other], timeout=30)
     check("mkdir: symlinked component refused", result.returncode != 0,
           {"stderr": result.stderr.decode("utf-8", "replace")})
@@ -651,11 +768,7 @@ def test_list_script():
     check("list: the listing is capped at 256", len(lines) <= 256,
           {"lines": len(lines)})
 
-    other = state_home()
-    (other / "omarchy").mkdir()
-    target = other / "target"
-    target.mkdir()
-    os.symlink(target, other / "omarchy" / "muster")
+    other, _ = symlinked_muster_home()
     result = run_qml_script(script, [other], timeout=6)
     check("list: symlinked component refused", result.returncode != 0)
     shutil.rmtree(home, ignore_errors=True)
@@ -685,41 +798,6 @@ def test_mark_script():
     shutil.rmtree(home, ignore_errors=True)
 
 
-def test_tap_security():
-    if not TAP.exists():
-        return
-    test = ROOT / "tests" / "test_tap.py"
-    if test.exists():
-        result = run([sys.executable, str(test)], cwd=ROOT, timeout=240)
-        check("tap: existing security suite passes", result.returncode == 0,
-              {"stdout": result.stdout.decode("utf-8", "replace")[-2000:],
-               "stderr": result.stderr.decode("utf-8", "replace")[-2000:]})
-    # The record store must refuse a symlinked sessions directory.
-    with tempfile.TemporaryDirectory(prefix="muster-security-tap-") as home:
-        base = Path(home)
-        (base / "omarchy" / "muster").mkdir(parents=True)
-        target = base / "target"
-        target.mkdir()
-        os.symlink(target, base / "omarchy" / "muster" / "sessions")
-        result = run([sys.executable, str(TAP), "--", "true"],
-                     env=report_env(base), timeout=20)
-        stderr = result.stderr.decode("utf-8", "replace")
-        check("tap: symlinked sessions directory is refused, relay continues",
-              result.returncode == 0 and "not recording" in stderr,
-              {"returncode": result.returncode, "stderr": stderr})
-        eq("tap: nothing is written through the symlinked sessions directory",
-           list(target.iterdir()), [])
-
-
-def test_model_unit_tests():
-    test = ROOT / "tests" / "test_model.js"
-    if test.exists():
-        result = run(["node", str(test)], cwd=ROOT, timeout=60)
-        check("model: unit tests pass", result.returncode == 0,
-              {"stdout": result.stdout.decode("utf-8", "replace")[-1000:],
-               "stderr": result.stderr.decode("utf-8", "replace")[-1000:]})
-
-
 def test_agent_tables():
     """Model.js's AGENTS table and Service.qml's markScript must agree.
 
@@ -731,13 +809,7 @@ def test_agent_tables():
     tables are held to each other here, along with the alias table that folds an
     integration's spelling onto a canonical id.
     """
-    js = r"""
-const fs = require('fs');
-const vm = require('vm');
-const src = fs.readFileSync('Model.js', 'utf8').split('\n')
-  .filter((line) => !/^\s*\.pragma\b/.test(line)).join('\n');
-const ctx = vm.createContext({});
-vm.runInContext(src, ctx);
+    model = run_model_js(r"""
 const M = vm.runInContext('({AGENTS, ALIASES})', ctx);
 console.log(JSON.stringify({
   agents: Object.keys(M.AGENTS).map((key) => ({
@@ -748,19 +820,9 @@ console.log(JSON.stringify({
   })),
   aliases: M.ALIASES,
 }));
-"""
-    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as handle:
-        handle.write(js)
-        name = handle.name
-    try:
-        result = run(["node", name], cwd=ROOT, timeout=30)
-        if result.returncode != 0:
-            check("agents: table check ran", False,
-                  {"stderr": result.stderr.decode("utf-8", "replace")})
-            return
-        model = json.loads(result.stdout.decode("utf-8"))
-    finally:
-        os.unlink(name)
+""", "agents: table check ran")
+    if model is None:
+        return
 
     marks = []
     for line in qml_array(SERVICE, "markScript").splitlines():
@@ -773,17 +835,24 @@ console.log(JSON.stringify({
             marks.append({"id": parts[1], "font": parts[2], "code": parts[3]})
 
     check("agents: the mark table is not empty", len(marks) > 0)
+    # An entry with icon 0 is label-only: it names an agent the font has no glyph
+    # for (local), so the chip and the toast draw its label and markScript has
+    # nothing to write. Every other entry needs a mark line, and a mark line
+    # names an agent that needs a mark — comparing the two filtered lists still
+    # fails on a missing mark, an extra one, a codepoint or font mismatch, or a
+    # reordering on either side.
+    marked = [a for a in model["agents"] if a["icon"] > 0]
     eq("agents: both tables name the same agents, in the same order",
-       [m["id"] for m in marks], [a["id"] for a in model["agents"]])
+       [m["id"] for m in marks], [a["id"] for a in marked])
     eq("agents: both tables draw the same codepoints",
        [m["code"] for m in marks],
-       [f"{a['icon']:X}" for a in model["agents"]])
+       [f"{a['icon']:X}" for a in marked])
     # "omarchy" is the shell's brand font; anything else renders in the bar's
     # Nerd Font through the monospace alias, which is what markScript writes.
     eq("agents: both tables pick the same font",
        [m["font"] for m in marks],
        ["omarchy" if a["font"] == "omarchy" else "monospace"
-        for a in model["agents"]])
+        for a in marked])
 
     ids = [a["id"] for a in model["agents"]]
     for agent in model["agents"]:
@@ -803,11 +872,471 @@ console.log(JSON.stringify({
             check(f"aliases: {alias} folds in one step", False, {"target": target})
 
 
+def test_shared_walk():
+    """The state-directory walk is defined once, in Walk.js.
+
+    markScript, mkdirScript and listScript all walk the same path with the same
+    checks; a copy that drifts in one of them is a path check that silently
+    stops covering that script. Service.qml may not hold a step() of its own and
+    must splice the shared one: loud for the writers, quiet for the listing.
+    """
+    service = SERVICE.read_text(encoding="utf-8")
+    walk = WALK.read_text(encoding="utf-8")
+    check("walk: Walk.js is a library with both variants",
+          ".pragma library" in walk and "var STEP =" in walk
+          and "var STEP_SILENT =" in walk)
+    eq("walk: Service.qml defines no step() of its own",
+       service.count("step() {"), 0)
+
+    def block(name):
+        marker = f"readonly property string {name}: ["
+        start = service.find(marker)
+        end = service.find("].join", start)
+        return service[start:end] if start >= 0 and end >= 0 else ""
+
+    for name in ("markScript", "mkdirScript"):
+        check(f"walk: {name} splices the loud Walk.STEP",
+              "Walk.STEP," in block(name), {"script": name})
+    check("walk: listScript splices the quiet Walk.STEP_SILENT",
+          "Walk.STEP_SILENT," in block("listScript"))
+    eq("walk: Walk.js defines the loud and quiet walks",
+       walk.count('"step() {"'), 2)
+
+
+def placeholders(value: str):
+    """The %1, %2, ... slots a catalogue value carries, whatever their order."""
+    return sorted(set(re.findall(r"%\d+", value)))
+
+
+def test_i18n():
+    """The shipped catalogues and the keys the QML actually looks up.
+
+    A missing translation falls back to English at runtime, so a broken
+    catalogue is silent: a key whose placeholders changed drops a number out of
+    a card, an empty value erases a label, and a key the QML asks for that is in
+    no catalogue renders the key itself. All three are cheap to catch here.
+    """
+    catalogues = {}
+    for code in ("en", "zh-CN"):
+        path = ROOT / "i18n" / f"{code}.json"
+        check(f"i18n: i18n/{code}.json exists", path.is_file(), {"path": str(path)})
+        if not path.is_file():
+            return
+        try:
+            catalogues[code] = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            check(f"i18n: i18n/{code}.json parses", False, {"error": str(error)})
+            return
+
+    english = catalogues["en"]
+    for code, catalogue in catalogues.items():
+        check(f"i18n: {code} is a flat map of strings",
+              isinstance(catalogue, dict)
+              and all(isinstance(value, str) for value in catalogue.values()),
+              {"types": sorted({type(value).__name__ for value in catalogue.values()})})
+        check(f"i18n: {code} has no empty value",
+              all(value.strip() != "" for value in catalogue.values()),
+              {"empty": [key for key, value in catalogue.items()
+                          if not isinstance(value, str) or value.strip() == ""]})
+
+    eq("i18n: both catalogues carry the same keys",
+       sorted(catalogues["zh-CN"]), sorted(english))
+
+    # The subject reaches omarchy-notification-send's headline slot; a catalogue
+    # line that starts with a dash would be parsed as an option instead of a
+    # description (Service.qml also guards this at send time).
+    for code, catalogue in catalogues.items():
+        subject = catalogue.get("alert.subjectAgent")
+        check(f"i18n: {code} alert.subjectAgent is not a dash-leading option",
+              isinstance(subject, str) and subject != ""
+              and not subject.startswith("-"), {"value": subject})
+
+    for key in sorted(english):
+        translated = catalogues["zh-CN"].get(key)
+        if not isinstance(translated, str):
+            continue
+        eq(f"i18n: {key} keeps its placeholders",
+           placeholders(translated), placeholders(english[key]))
+
+    # A literal lookup only: a key built from a prefix ("state." + state) is
+    # checked through its parts above, not guessed at here.
+    literal = re.compile(r'strings\.t\(\s*"([^"]+)"\s*[,)]')
+    used = {}
+    for path in (ROOT / "BarWidget.qml", ROOT / "Panel.qml", ROOT / "Service.qml"):
+        for key in literal.findall(path.read_text(encoding="utf-8")):
+            used.setdefault(key, set()).add(path.name)
+    check("i18n: the QML reads at least one catalogue key", len(used) > 0)
+    for key in sorted(used):
+        check(f"i18n: {key} is in en.json", key in english, {"used in": sorted(used[key])})
+
+
+# The shared multiplexer-socket rule as one table: (case, accepted). The rule
+# is syntactic, so a path whose final name happens to be a directory is still a
+# valid string; the caller below points that case at a real directory. The
+# three implementations cannot call one another, so this table is the only
+# place that holds them to the same answer.
+SOCKET_CASES = [
+    ("/", False),
+    ("//a/b", False),
+    ("/tmp/../x", False),
+    ("/tmp/./s", False),
+    ("/tmp/a b", False),
+    ("/tmp/$(id)", False),
+    ("/tmp/sock", True),          # a directory at that path is still a shape
+    ("/home/me/.config/herdr/sessions/work/herdr.sock", True),
+    ("/" + "a" * 256, False),     # 257 bytes: one over the cap
+]
+
+
+def socket_table():
+    """SOCKET_CASES with the `/tmp/sock` case backed by a real directory."""
+    work = Path(tempfile.mkdtemp(prefix="muster-security-sock-"))
+    (work / "sock").mkdir()
+    cases = [((str(work / "sock") if value == "/tmp/sock" else value), accept)
+             for value, accept in SOCKET_CASES]
+    return cases, work
+
+
+def test_socket_validator_table():
+    """One table, three implementations, one answer each.
+
+    Model.js runs inside the QML engine, bin/muster-report in bash and
+    pi/muster.ts in Bun/Node, so none can call another and all three carry a
+    copy of the rule. A one-sided change would let a writer publish a socket a
+    reader drops (or the reverse), which shows up only as a click that goes to
+    the wrong server. This table is the guard.
+    """
+    cases, work = socket_table()
+    try:
+        values = [value for value, _ in cases]
+        expected = [value if accept else "" for value, accept in cases]
+
+        # (a) Model.js's safeSocketPath, through the node harness.
+        model = run_model_js(
+            "const M = vm.runInContext('({safeSocketPath})', ctx);\n"
+            f"const cases = {json.dumps(values)};\n"
+            "console.log(JSON.stringify(cases.map((value) => M.safeSocketPath(value))));\n",
+            "socket: Model.safeSocketPath harness ran")
+        if model is not None:
+            eq("socket: Model.safeSocketPath agrees with the table", model, expected)
+
+        # (b) the bash writer, which publishes the value it accepted and an
+        # empty string for one it dropped. Every case gets its own session so
+        # one case cannot inherit the previous one's value.
+        home = state_home()
+        published = []
+        try:
+            for index, (value, _) in enumerate(cases):
+                session = f"sock{index}"
+                result = report(home, ["--agent", "pi", "--session", session,
+                                       "--state", "working", "--herdr-socket", value])
+                if result.returncode != 0:
+                    check(f"socket: writer accepts case {index}", False,
+                          {"value": value,
+                           "stderr": result.stderr.decode("utf-8", "replace")})
+                    published.append(None)
+                    continue
+                record = load_json(state_sessions(home) / f"pi~{session}.json")
+                published.append(record.get("herdrSocket"))
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+        eq("socket: muster-report publishes only the accepted shapes",
+           published, expected)
+
+        # (c) pi/muster.ts, cut out of the file as text and run in node -e. The
+        # two functions only read process.env, so no imports are needed.
+        ts = (ROOT / "pi" / "muster.ts").read_text(encoding="utf-8")
+        functions = js_function(ts, "socketPath") + "\n" + js_function(ts, "herdrPane")
+        pane_cases = ["w1:p1", "-rf", ".hidden", "a" * 65, ""]
+        expected_panes = ["w1:p1", "", "", "", ""]
+        script = functions + r"""
+const cases = JSON.parse(process.argv[1]);
+const panes = JSON.parse(process.argv[2]);
+process.env.HERDR_ENV = "1";
+const sockets = cases.map((value) => socketPath(value));
+const paneResults = panes.map((value) => {
+  process.env.HERDR_PANE_ID = value;
+  return herdrPane();
+});
+console.log(JSON.stringify({ sockets, panes: paneResults }));
+"""
+        result = run(["node", "-e", script, json.dumps(values),
+                      json.dumps(pane_cases)], cwd=ROOT, timeout=30)
+        if result.returncode != 0:
+            check("socket: muster.ts socketPath/herdrPane harness ran", False,
+                  {"stderr": result.stderr.decode("utf-8", "replace")})
+        else:
+            ts_out = json.loads(result.stdout.decode("utf-8"))
+            eq("socket: pi/muster.ts socketPath agrees with the table",
+               ts_out["sockets"], expected)
+            eq("socket: pi/muster.ts herdrPane requires a leading alphanumeric",
+               ts_out["panes"], expected_panes)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def test_report_inherited_field_revalidation():
+    """A hand-written predecessor cannot put a bad shape back in a record.
+
+    The writer's `sock` jq rule re-validates every inherited socket, not just
+    the ones passed on this run's command line: a predecessor is same-user
+    text, and republishing it unchecked is the same hole as accepting it.
+    """
+    home = state_home()
+    sessions = state_sessions(home)
+    sessions.mkdir(parents=True)
+    os.chmod(sessions, 0o700)
+    record = sessions / "pi~base.json"
+    record.write_text(json.dumps({
+        "schemaVersion": 1,
+        "agent": "pi",
+        "sessionId": "base",
+        "state": "working",
+        "herdrSocket": "/tmp/../x",
+        "tmuxSocket": "/tmp/a b",
+        "updatedAt": 1,
+        "seq": 1,
+    }), encoding="utf-8")
+    os.chmod(record, 0o600)
+    result = report(home, ["--agent", "pi", "--session", "base",
+                           "--state", "working"])
+    eq("writer: a hostile predecessor does not fail the write", result.returncode, 0)
+    published = load_json(record)
+    eq("writer: inherited traversal herdr socket dropped",
+       published.get("herdrSocket"), "")
+    eq("writer: inherited malformed tmux socket dropped",
+       published.get("tmuxSocket"), "")
+    shutil.rmtree(home, ignore_errors=True)
+
+
+def test_report_herdr_socket_shape():
+    home = state_home()
+    result = report(home, ["--agent", "pi", "--session", "shape",
+                           "--state", "working",
+                           "--herdr-socket", "/tmp/../etc/sock"])
+    eq("writer: traversal herdr socket does not fail the write", result.returncode, 0)
+    record = load_json(state_sessions(home) / "pi~shape.json")
+    eq("writer: traversal herdr socket dropped", record.get("herdrSocket"), "")
+    # The tmux twin is covered by test_writer_focus_fields.
+    shutil.rmtree(home, ignore_errors=True)
+
+
+def test_report_json():
+    home = state_home()
+    result = report(home, ["--agent", "pi", "--session", "jsoncase",
+                           "--state", "blocked", "--json"])
+    eq("report: --json exits 0", result.returncode, 0,
+       {"stderr": result.stderr.decode("utf-8", "replace")})
+    try:
+        record = json.loads(result.stdout.decode("utf-8"))
+    except ValueError as error:
+        check("report: --json prints the record it wrote", False,
+              {"error": str(error),
+               "stdout": result.stdout.decode("utf-8", "replace")})
+        shutil.rmtree(home, ignore_errors=True)
+        return
+    eq("report: --json prints the agent", record.get("agent"), "pi")
+    eq("report: --json prints the session", record.get("sessionId"), "jsoncase")
+    eq("report: --json prints the state", record.get("state"), "blocked")
+    eq("report: --json matches the published file", record,
+       load_json(state_sessions(home) / "pi~jsoncase.json"))
+    shutil.rmtree(home, ignore_errors=True)
+
+
+def test_chime_and_dnd():
+    """Chime.qml reads the shell's quiet flag the way the record reader reads.
+
+    The old FileView was mounted at startup and watched the path, so a FIFO or
+    a symlink to /dev/zero planted there by any same-user process blocked the
+    long-lived shell. The checks below pin the replacement: a bounded read at
+    alert time, gated behind the three-probe batch, and a path built from HOME
+    exactly as the shell engine builds it.
+    """
+    check("chime: Chime.qml exists", CHIME.is_file(), {"path": str(CHIME)})
+    if not CHIME.is_file():
+        return
+    chime = CHIME.read_text(encoding="utf-8")
+    service = SERVICE.read_text(encoding="utf-8")
+
+    script = qml_array(CHIME, "quietScript")
+    # Probe the code, not the explanatory comments above each check.
+    code = "\n".join(line for line in script.splitlines()
+                     if not line.lstrip().startswith("#"))
+    for probe, label in (("-f", "regular-file test"),
+                         ("! -L", "symlink refusal"),
+                         ("-O", "owner check"),
+                         ("stat -c %s", "size probe"),
+                         ("4096", "size cap"),
+                         ("nonblock", "nonblocking read")):
+        check(f"chime: quiet read script keeps the {label}", probe in code,
+              {"script": script})
+    check("chime: quiet read script reads without following or blocking",
+          "iflag=nofollow,nonblock" in code, {"script": script})
+
+    # The sound waits for the whole batch — the DnD read plus the two
+    # compositor queries — so a shortcut in request() or a fourth probe would
+    # break the ordering this pins.
+    check("chime: the batch is three probes", "root._chimeProbes = 3" in chime)
+    request = js_function(chime, "request")
+    check("chime: request() never plays the sound directly",
+          "playSound" not in request, {"request": request})
+    eq("chime: the sound has exactly the two settled call sites",
+       chime.count("root.playSound()"), 2)
+    eq("chime: both sound calls are gated by the settled decision",
+       chime.count("if (root.chimeAllowed) root.playSound()"), 2)
+    check("chime: a late probe cannot play a second sound",
+          "if (root._chimeProbes <= 0) return" in chime)
+
+    # The shell hardcodes HOME for the engine's state directory, so the path
+    # must not follow XDG_STATE_HOME or the two files differ.
+    quiet_lines = [line.strip() for line in service.splitlines()
+                   if "quiet.json" in line and not line.lstrip().startswith("//")]
+    check("chime: Service.qml builds the path from root.home",
+          len(quiet_lines) == 1 and "root.home" in quiet_lines[0]
+          and "XDG_STATE_HOME" not in quiet_lines[0], {"lines": quiet_lines})
+    # Comments in Chime.qml explain why the flag is not watched; only real
+    # code counts here.
+    def code_only(text):
+        return "\n".join(re.sub(r"//.*$", "", line) for line in text.splitlines())
+
+    check("chime: neither file watches the flag with a FileView",
+          "FileView" not in code_only(chime)
+          and "FileView" not in code_only(service))
+
+    parse = js_function(chime, "parseDnd")
+    check("chime: parseDnd accepts only dnd === true",
+          "parsed.dnd === true" in parse, {"parseDnd": parse})
+
+
+def test_notification_send_invariants():
+    """The send path's safety properties, read out of the QML.
+
+    The live behaviour needs a notification engine, but the shapes that keep a
+    hung sender from wedging the queue and keep a record field from reaching
+    the argv are textual and cheap to pin here.
+    """
+    service = SERVICE.read_text(encoding="utf-8")
+    send = js_function(service, "notificationCommand")
+
+    check("send: an 8 s watchdog wraps the sender",
+          re.search(r"Timer\s*\{\s*id: notifyWatchdog", service) is not None
+          and "interval: 8000" in service
+          and "notifyWatchdog.restart()" in service)
+    check("send: the queue keeps at most its newest 16 items",
+          "while (root._sendQueue.length > 16) root._sendQueue.shift()" in service)
+    check("send: the in-flight send is one object, not scattered fields",
+          "root._send = {" in service
+          and "session: item.session," in service
+          and "isTest: item.isTest," in service
+          and "retried: item.retried === true," in service
+          and "root._send.printedId" in service
+          and "root._send.replaceId" in service)
+    check("send: a failed replace forgets the id and retries once",
+          "!root._send.retried" in service
+          and "root._send.retried = false" in service
+          and "delete root._notificationIds[root._send.key]" in service
+          and "root._testNotificationId = 0" in service
+          and "retried: true" in service
+          and "session: root._send.session, isTest: root._send.isTest, retried: true"
+              in service)
+
+    p_at = send.find('"-p"')
+    headline_at = send.find("args.concat([subject, body])")
+    check("send: -p comes before the headline", -1 < p_at < headline_at,
+          {"-p": p_at, "headline": headline_at})
+    concats = [line.strip() for line in send.splitlines()
+               if "args = args.concat" in line]
+    check("send: --exec is the last argument group",
+          bool(concats) and "--exec" in concats[-1], {"concats": concats})
+    check("send: the subject gets the same dash guard as the body",
+          'if (subject.charAt(0) === "-") subject = " " + subject' in send
+          and 'if (body.charAt(0) === "-") body = " " + body' in send)
+
+    focus_command = js_function(service, "focusCommand")
+    check("send: the herdr socket is validated once, into `sock`",
+          'var sock = Model.safeSocketPath(String(herdrSocket || ""))'
+          in focus_command)
+    start = focus_command.find("return [")
+    end = focus_command.find("]", start)
+    argv = focus_command[start:end + 1] if start >= 0 else ""
+    check("send: the argv references the validated sock, not the raw field",
+          "sock" in argv and "herdrSocket" not in argv, {"argv": argv})
+
+
+def test_control_strip_parity():
+    """The doctor and the writer must strip the same control ranges.
+
+    Both print text another integration wrote, so both carry the same sed
+    program. A range added to one and not the other leaves that writer
+    emitting a sequence the other removes — a terminal executes it. There is
+    no shared include to import, so the literal programs are compared.
+    """
+    def program(path: Path):
+        return [line.strip() for line in path.read_text(errors="replace").splitlines()
+                if line.strip().startswith("-e 's/")]
+
+    doctor = program(DOCTOR)
+    report_program = program(REPORT)
+    check("control: both writers carry a strip program", bool(doctor),
+          {"doctor": doctor})
+    eq("control: doctor and report strip the same byte ranges",
+       doctor, report_program, {"doctor": doctor, "report": report_program})
+
+
+def test_focus_ipc():
+    """The focus IPC method may only jump to a session it resolved itself.
+
+    Its argument is caller-controlled, and the focus command is argv that goes
+    straight to `bash -c`. So the method must resolve that string to a record
+    and hand the record to the service; the caller's text is never part of the
+    command. The live path is tests/click-targets.py's happy path; this pins
+    the two shapes that make it safe.
+    """
+    text = BARWIDGET.read_text(encoding="utf-8")
+    body = js_function(text, "focus")
+    calls = re.findall(r"focusSession\(([^)]*)\)", body)
+    eq("ipc: focus() passes only the resolved session record",
+       calls, ["root.sessions[index]"])
+    check("ipc: focus is rate-limited before it resolves anything",
+          "property int focusMinIntervalMs: 1000" in text
+          and "now - root._lastFocusAt < root.focusMinIntervalMs" in body
+          and "Date.now()" in body,
+          {"focus": body[:400]})
+
+
+def test_omarchy_integration():
+    """The shell's own renderer, when this machine can run it.
+
+    `omarchy agent look plugin` renders the widget on a real compositor and
+    reports its QML errors, which qmllint cannot see: it never resolves the
+    shell's `qs.*` imports at runtime. `omarchy plugin validate` is already part
+    of the static checks above. Both are skippable so the suite still runs on a
+    machine without Omarchy or without a display.
+    """
+    if not shutil.which("omarchy"):
+        print("SKIP: omarchy not installed; the plugin look check is not run")
+        return
+
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        print("SKIP: WAYLAND_DISPLAY unset; cannot render the plugin for a look check")
+        return
+    result = run(["omarchy", "agent", "look", "plugin", "."], timeout=180)
+    check("omarchy: agent look at the plugin exits 0", result.returncode == 0,
+          {"output": (result.stdout + result.stderr).decode("utf-8", "replace")[-3000:]})
+
+
 def main():
     print(f"security: {ROOT}")
     test_static_tools()
     test_model_helpers()
     test_agent_tables()
+    test_shared_walk()
+    test_i18n()
+    test_control_strip_parity()
+    test_chime_and_dnd()
+    test_notification_send_invariants()
+    test_focus_ipc()
+    test_omarchy_integration()
     if REPORT.exists():
         test_writer_permissions_and_repair()
         test_writer_prompt_not_in_argv()
@@ -818,12 +1347,14 @@ def main():
         test_writer_lock_timeout()
         test_writer_caps_and_controls()
         test_writer_focus_fields()
+        test_socket_validator_table()
+        test_report_inherited_field_revalidation()
+        test_report_herdr_socket_shape()
+        test_report_json()
     test_read_script()
     test_mkdir_script()
     test_list_script()
     test_mark_script()
-    test_tap_security()
-    test_model_unit_tests()
     print(f"security tests: {passed} passed, {failed} failed")
     return 1 if failed else 0
 

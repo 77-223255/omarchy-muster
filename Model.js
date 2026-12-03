@@ -8,18 +8,26 @@
 // longer is not a record and is dropped unparsed.
 var MAX_RECORD_BYTES = 65536
 
-// Every agent omarchy ships as a selectable default (`omarchy default agent`),
-// twenty-four of them as of omarchy 4.0, with the ids and aliases that command
-// accepts, and the mark and label omarchy's own menu uses for it:
-// `font: "omarchy"` is a brand glyph in /usr/share/fonts/omarchy/omarchy.ttf,
-// otherwise the bar's Nerd Font renders it (Copilot is the last one left there).
-// Nothing here is invented — the codepoints, fonts and labels are the ones in
-// `setup.default.agent.*` of
-// /usr/share/omarchy/default/omarchy/omarchy-menu.jsonc, so the chip draws an
-// agent exactly as omarchy's own menu does. Listed in codepoint order, which is
-// the order Service.qml's markScript writes them in; tests/security.py holds
-// the two tables to each other.
+// Every agent Muster can name, keyed by an id `omarchy default agent` accepts
+// (bin/omarchy-default-agent), and marked with a glyph that font actually has:
+// `font: "omarchy"` is a named codepoint in
+// /usr/share/fonts/omarchy/omarchy.ttf (U+E900–U+E923), otherwise the bar's Nerd
+// Font renders it (Copilot, U+F4B8, is the one left there). Labels are
+// cross-checked against the menu's `install.ai.cli.*` rows in
+// /usr/share/omarchy/default/omarchy/omarchy-menu.jsonc and against that
+// command's own names, which is why grok is "Grok" here although the menu's row
+// now reads "Grok Build" after 4.6 renamed the Cursor editor. Two entries go
+// beyond the 4.6 default list in either direction: kiro-cli (U+E914) and
+// commandcode (U+E91A) are no longer selectable defaults but the font still
+// carries their glyphs, and goose (U+E913), mistral (U+E915) and phantombot
+// (U+E91B) are glyphs with no 4.6 default-agent id, kept so a record naming one
+// still gets its mark. Listed in codepoint order, which is the order Service.qml's
+// markScript writes them in; tests/security.py holds the two tables to each
+// other.
 var AGENTS = {
+  // Label-only: `omarchy default agent local` exists and upstream draws a
+  // local.svg for it, but the font has no glyph, so this entry draws no mark.
+  local: { label: "Local model", icon: 0, font: "" },
   pi: { label: "Pi", icon: 0xe901, font: "omarchy" },
   opencode: { label: "OpenCode", icon: 0xe902, font: "omarchy" },
   omp: { label: "omp", icon: 0xe903, font: "omarchy" },
@@ -33,12 +41,15 @@ var AGENTS = {
   qwen: { label: "Qwen Code", icon: 0xe910, font: "omarchy" },
   dsh: { label: "DeepSeek Harness", icon: 0xe911, font: "omarchy" },
   mcode: { label: "MiniMax Code", icon: 0xe912, font: "omarchy" },
+  goose: { label: "Goose", icon: 0xe913, font: "omarchy" },
   "kiro-cli": { label: "Kiro CLI", icon: 0xe914, font: "omarchy" },
+  mistral: { label: "Mistral", icon: 0xe915, font: "omarchy" },
   freebuff: { label: "Freebuff", icon: 0xe916, font: "omarchy" },
   kilo: { label: "Kilo", icon: 0xe917, font: "omarchy" },
   devin: { label: "Devin CLI", icon: 0xe918, font: "omarchy" },
   amp: { label: "Amp", icon: 0xe919, font: "omarchy" },
   commandcode: { label: "Command Code", icon: 0xe91a, font: "omarchy" },
+  phantombot: { label: "Phantom", icon: 0xe91b, font: "omarchy" },
   agy: { label: "Antigravity", icon: 0xe91c, font: "omarchy" },
   kimi: { label: "Kimi", icon: 0xe91d, font: "omarchy" },
   crush: { label: "Crush", icon: 0xe91e, font: "omarchy" },
@@ -122,16 +133,22 @@ function safeAgentId(raw) {
 
 var DEFAULT_AGENT = { label: "agent" }
 
-// The widget's own mark for "no sessions" is the glyph omarchy itself uses for
-// a notification, so it renders in every theme.
-var IDLE_GLYPH = "󰂚"
+// The widget's own mark for "no sessions": Material Design's double check, which
+// reads as "nothing needs you" at the bar's 13px icon size — a list-shaped mark
+// (the panel hero's, md-format_list_checks) turns into a smudge there. It is a
+// Material Design codepoint (U+F012D), not one of omarchy's brand glyphs
+// (U+E900–U+E923) or an agent's Nerd Font mark, so an empty chip can never be
+// mistaken for an agent that is running.
+var IDLE_GLYPH = "󰄭"
 
 var STATES = ["working", "blocked", "idle", "unknown"]
 
 // Returns the canonical id alongside the label and mark, so a record written
 // as "claude-code" groups with "claude" instead of becoming a second agent.
 // `font` says which family draws the mark: omarchy's own for the brand
-// codepoints, the bar's Nerd Font for the rest.
+// codepoints, the bar's Nerd Font for the rest. An entry with no codepoint is
+// label-only (local), and returns an empty icon so the chip falls back to the
+// label instead of drawing U+0000.
 function agentMeta(agent) {
   var key = safeAgentId(agent)
   if (key === "") return { id: "", label: "", icon: "", font: "" }
@@ -141,7 +158,7 @@ function agentMeta(agent) {
     return {
       id: key,
       label: def.label,
-      icon: String.fromCodePoint(def.icon),
+      icon: def.icon > 0 ? String.fromCodePoint(def.icon) : "",
       font: String(def.font || "")
     }
   }
@@ -202,7 +219,28 @@ function safeHerdrPane(value) {
   return /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}$/.test(text) ? text : ""
 }
 
-function safeTmuxSocket(value) {
+// A Hyprland window address is `0x` plus at most 16 hex digits. It is the one
+// record value that is placed inside the focus command's Lua string, so its
+// shape is enforced here, in normalizeRecord, and again by focusCommand when a
+// caller passes a value that did not come through a record.
+function safeWindowAddress(value) {
+  var text = asText(value)
+  return /^0x[0-9a-fA-F]{1,16}$/.test(text) ? text : ""
+}
+
+// A tmux pane id is '%' plus at most six digits. Like the socket it reaches the
+// click command as positional data, never as shell source, and a value that is
+// not that shape is dropped rather than passed on.
+function safeTmuxPane(value) {
+  var text = asText(value)
+  return /^%[0-9]{1,6}$/.test(text) ? text : ""
+}
+
+// A multiplexer server socket: an absolute path of plain segments. tmux and
+// herdr both name a per-user server this way, and the value is handed to the
+// click command as data, so a `.`/`..` segment or an odd byte would select a
+// different server than the record names and is dropped.
+function safeSocketPath(value) {
   var text = asText(value)
   if (text.length === 0 || text.length > 256 || text.charAt(0) !== "/") return ""
   var parts = text.slice(1).split("/")
@@ -249,15 +287,16 @@ function normalizeRecord(raw, path) {
     pid: toNumber(raw.pid, 0),
     // Only a plain window address or pane id can ever reach a command line, so
     // a record cannot smuggle anything into the focus command.
-    windowAddress: /^0x[0-9a-fA-F]{1,16}$/.test(asText(raw.windowAddress))
-      ? asText(raw.windowAddress) : "",
+    windowAddress: safeWindowAddress(raw.windowAddress),
     herdrPane: safeHerdrPane(raw.herdrPane),
+    // The herdr server the pane belongs to: a named herdr session has its own
+    // socket, and the click command points the herdr binary at it.
+    herdrSocket: safeSocketPath(raw.herdrSocket),
     // A tmux pane id is '%' + digits; the socket is an absolute path. Both are
     // passed to the click command as positional data, never as shell source,
     // and a value that is not one of those shapes is dropped here too.
-    tmuxPane: /^%[0-9]{1,6}$/.test(asText(raw.tmuxPane))
-      ? asText(raw.tmuxPane) : "",
-    tmuxSocket: safeTmuxSocket(raw.tmuxSocket),
+    tmuxPane: safeTmuxPane(raw.tmuxPane),
+    tmuxSocket: safeSocketPath(raw.tmuxSocket),
     updatedAt: toNumber(raw.updatedAt, 0),
     completedRuns: toNumber(raw.completedRuns, 0),
     seq: toNumber(raw.seq, 0)
@@ -360,8 +399,4 @@ function stateBase(xdgStateHome, home) {
   // All slashes must stay one slash: stripping them would leave "" (a relative
   // path) or, for "//", an empty base the scripts then refuse.
   return /^\/+$/.test(base) ? "/" : base.replace(/\/+$/, "")
-}
-
-function stateDir(xdgStateHome, home) {
-  return stateBase(xdgStateHome, home) + "/omarchy/muster/sessions"
 }

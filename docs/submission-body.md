@@ -17,7 +17,7 @@ _No response_
 ### Maintainer notes
 
 No build step, no package manager, and no network access at runtime: the plugin
-is four QML files, one JavaScript helper, two shell scripts and one optional
+is five QML files, one JavaScript helper, two shell scripts and one optional
 agent plugin. The shell side uses `bash`, `find`, `sort`, `head`, `stat`, `dd`,
 `mkdir`, `chmod` and `timeout`, plus `inotifywait` when it is
 installed; the
@@ -40,8 +40,9 @@ The records are owner-only (`0700`/`0600`), and `bin/muster-report` reads the
 prompt, the blocked detail, the session name and the working directory from
 file descriptors (`--prompt-fd`, `--message-fd`, `--name-fd`, `--cwd-fd`), not
 command-line arguments, so that text never reaches a process's argv; every
-option that does reach a command line is limited to digits or a plain id
-charset. It refuses a sessions path that is not a real directory owned by the
+option that does reach a command line is held to a shape that cannot carry
+text: a plain id, digits, a state word, a window address, or an absolute
+socket path. It refuses a sessions path that is not a real directory owned by the
 user, locks that directory read-only rather than through a predictable lock
 file, and addresses each record through that locked descriptor. Both bundled
 writers publish with an atomic rename from a staging file created exclusively
@@ -57,19 +58,19 @@ completion toast is content-free by default — the agent and a fixed state word
 never the prompt. The content variant is an opt-in setting (`notifyContent`),
 not a source edit, because the text still travels on
 `omarchy-notification-send`'s argv and the notification engine persists the
-summary and body in its history. The sender now calls the D-Bus `Notify`
-method with typed parameters, so a dash-leading prompt cannot be read as an
-option, but that does not make the text private. The completion toast names
+summary and body in its history. Muster spawns
+`omarchy-notification-send` with argv, not a D-Bus call, so a dash-leading
+subject or body is prefixed with a space before it reaches that command's
+option parser; that does not make the text private. The completion toast names
 its sender as `Muster`, so the current engine groups it, applies Do Not
 Disturb and snoozes, and keeps it in history; its state mark uses the standard
 `image-path` hint (`--image`), because the engine's `-i` is a themed icon name,
 not a file path.
 
-The bar marks are omarchy's own agent glyphs, copied from
-`setup.default.agent.*` in
-`/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc` (nine codepoints in
-`/usr/share/fonts/omarchy/omarchy.ttf`, seven in the Nerd Font), so the plugin
-introduces no third-party assets.
+The bar marks are omarchy's own agent glyphs: the named codepoints in
+`/usr/share/fonts/omarchy/omarchy.ttf` (U+E900–U+E923), which is where
+omarchy's own menu rows draw them, plus the bar's Nerd Font for Copilot, so the
+plugin introduces no third-party assets.
 
 The listing name "Muster" was used by two earlier submissions that were both
 closed and never listed (`fernandomenolli/omarchy-muster`, `botmarchy-muster`).
