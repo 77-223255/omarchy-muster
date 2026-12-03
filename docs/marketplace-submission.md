@@ -31,11 +31,12 @@ Or paste that file's contents into the issue form at
 
 ## Preview assets
 
-One image, `preview.png` in the repository root: 1600×900, the open panel with
-the bar and the chip above it. It is both the README's screenshot and the
-marketplace card, and the marketplace reads no other image. Captured from a real
-session at 1:1 with `grim` and cropped rather than scaled, over a flat backdrop,
-with four synthetic session records.
+One image, `preview.png` in the repository root: the panel alone, cut out of a
+real 1:1 capture at 666×671 and placed on a transparent 1332×900 canvas — no
+desktop behind it, nothing but the panel and its own border. The canvas keeps
+the panel fully inside the card's cover crop. It is both the README's screenshot
+and the marketplace card, and the marketplace reads no other image. The four
+sessions shown are synthetic records, written through `bin/muster-report`.
 
 ## Checklist before submitting
 

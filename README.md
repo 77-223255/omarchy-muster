@@ -38,9 +38,10 @@ pane when you do use one (tmux or herdr).
 
 ![The panel: a blocked card with its message, two working sessions and an idle one](preview.png)
 
-One image, and it doubles as the marketplace listing card. Captured from a real
-session at 1:1 with `grim` and cropped rather than scaled, over a flat backdrop,
-with four synthetic session records so the shot is not somebody's own work.
+One image, and it doubles as the marketplace listing card: the panel alone, cut
+out of a real 1:1 capture, on a transparent canvas with no desktop behind it.
+The four sessions in it are synthetic records, so the shot is not somebody's own
+work.
 
 ## How it gets state
 
