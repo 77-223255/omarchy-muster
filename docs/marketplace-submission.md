@@ -33,13 +33,20 @@ Or paste that file's contents into the issue form at
 
 The marketplace card comes from one optional root `preview.png` (also
 `preview.jpg`, `preview.jpeg`, `preview.webp`, `preview.avif`; up to 50 MB and
-40 megapixels, optimized automatically). After screenshots are in place:
+40 megapixels, optimized automatically).
 
-- `preview.png` — repository root, the listing card. A wide crop of the open
-  panel works; keep the chip visible.
-- `assets/panel.png`, `assets/chip.png`, `assets/notification.png` — referenced
-  by the READMEs. `notification.png` is the one that shows the completion
-alerts; the marketplace card itself still reads only `preview.png`.
+| File | Size | What it is |
+|------|------|------------|
+| `preview.png` | 1600×900, 85 KB | The listing card: the open panel centred, the bar above it with the chip visible |
+| `assets/panel.png` | 694×706, 49 KB | The panel alone: a blocked card with its message, two working cards and an idle one |
+| `assets/chip.png` | 482×160, 23 KB | Three marks side by side: the same chip blocked, working and idle |
+| `assets/notification.png` | 648×134, 12 KB | A real completion alert: "Muster · Codex" / "Run finished" |
+
+`preview.png` is the only image the marketplace itself reads; the other three
+are referenced by the READMEs. All four are PNG and far below the limits. The
+capture recipe — a real session, `grim` at 1:1 cropped rather than downscaled,
+synthetic records, the chip composed from three frames — is in
+[`assets/README.md`](../assets/README.md).
 
 ## Checklist before submitting
 

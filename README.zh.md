@@ -27,11 +27,11 @@
 
 ## 截图
 
-![面板](assets/panel.png)
+![面板:一张带消息的阻塞卡片、两个进行中的会话和一个空闲会话](assets/panel.png)
 
-![状态栏图标](assets/chip.png)
+![同一个状态栏图标,分别显示阻塞、进行中和空闲的标记](assets/chip.png)
 
-![完成提醒](assets/notification.png)
+![一条完成提醒](assets/notification.png)
 
 截图放在 [`assets/`](assets/README.md);市场列表卡片是仓库根目录下可选的一个
 `preview.png`。

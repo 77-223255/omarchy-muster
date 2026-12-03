@@ -36,11 +36,11 @@ pane when you do use one (tmux or herdr).
 
 ## Screenshots
 
-![The panel](assets/panel.png)
+![The panel: a blocked card with its message, two working sessions and an idle one](assets/panel.png)
 
-![The bar chip](assets/chip.png)
+![The same chip with a blocked, a working and an idle mark](assets/chip.png)
 
-![The alert (a test alert; a real one names the agent and says "Run finished")](assets/notification.png)
+![A completion alert](assets/notification.png)
 
 Captures live in [`assets/`](assets/README.md); the marketplace listing card is
 one optional root `preview.png`.
