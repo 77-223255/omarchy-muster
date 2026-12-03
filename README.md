@@ -21,11 +21,12 @@ pane when you do use one (tmux or herdr).
   is running, because a chip that disappears is a chip you cannot click.
 - **Panel** (click the chip) — one card per session: the agent's mark and the
   folder it is working in, then whatever the state has to say (the last prompt,
-  or the message when it is blocked). No agent name on the card — the mark says
-  who, the folder says where. The card interior is always the same grey; the
-  state lives on the rim and in the title: a working card gets a soft
-  theme-coloured rim that breathes, a blocked card the urgent colour, idle
-  nothing. No elapsed timers: the panel answers "is anything running and does it
+  or, when it is blocked, which kind of block it is — needs permission, has a
+  question, needs sign-in — and the writer's message). No agent name on the
+  card — the mark says who, the folder says where. The card interior is always
+  the same grey; the state lives on the rim and in the title: a working card
+  gets a soft theme-coloured rim that breathes, a blocked card the urgent
+  colour, idle nothing. No elapsed timers: the panel answers "is anything running and does it
   need me".
 - **Alerts** — when a run finishes, a sound and an Omarchy notification.
   Clicking the notification focuses that session's terminal — and, for a session
@@ -164,7 +165,8 @@ that reaches a command line is held to a shape that cannot carry text:
 `--agent` and `--session` name the record file and are limited to a plain id
 charset (`[A-Za-z0-9._-]`), `--pid` to digits because it reaches bash
 arithmetic, `--window` to `auto`/`none`/a hex address, `--state` to the four
-state words, `--herdr-pane` to a 64-character pane id, `--tmux-pane` to a `%`
+state words, `--kind` to `permission`/`question`/`auth` (or empty), `--herdr-pane`
+to a 64-character pane id, `--tmux-pane` to a `%`
 plus digits (or empty, outside tmux), and `--herdr-socket` / `--tmux-socket`
 to an absolute path of plain segments (each `[A-Za-z0-9._-]`, none empty, `.`
 or `..`). A socket that is not that shape is dropped, not fatal: the jump
@@ -320,6 +322,7 @@ One JSON object per session in
 | `agent` | required; any id works, and omarchy's own aliases (`claude-code`, `oh-my-pi`, `cursor`, …) fold into their canonical agent |
 | `sessionId`, `name`, `cwd`, `project` | identity and display; `project` defaults to the basename of `cwd` |
 | `state` | `working` \| `blocked` \| `idle` \| `unknown` |
+| `kind` | `permission` \| `question` \| `auth`; blocked only — says whether the card waits on an approval, an answer or a sign-in. Empty for any other state, and a blocked report without it clears it. |
 | `message` | shown when `blocked` |
 | `lastPrompt` | shown on the card |
 | `pid` | owning process; also how duplicate records are collapsed |
@@ -385,6 +388,7 @@ and not the other fails the suite instead of showing up as a missing mark.
 report=~/.config/omarchy/plugins/shienze.muster/bin/muster-report
 
 $report --agent claude --session "$SESSION_ID" --state idle --completed  # chime + popup
+$report --agent claude --session "$SESSION_ID" --state blocked --kind permission  # needs approval
 ```
 
 `$report --help` lists every option, including the descriptor and multiplexer

@@ -236,6 +236,16 @@ function safeTmuxPane(value) {
   return /^%[0-9]{1,6}$/.test(text) ? text : ""
 }
 
+// The blocked kind is a fixed keyword from the Program Status Protocol:
+// permission (approve something), question (type an answer), auth (sign in).
+// It is not text, so only an exact member survives; an older record, a hostile
+// value or a kind on a card that is not blocked has no kind at all, and the
+// panel and the alert keep their generic wording.
+function safeKind(value) {
+  var text = asText(value)
+  return text === "permission" || text === "question" || text === "auth" ? text : ""
+}
+
 // A multiplexer server socket: an absolute path of plain segments. tmux and
 // herdr both name a per-user server this way, and the value is handed to the
 // click command as data, so a `.`/`..` segment or an odd byte would select a
@@ -283,6 +293,10 @@ function normalizeRecord(raw, path) {
     project: project,
     state: state,
     message: printable(raw.message, 240),
+    // Only a blocked card can carry a kind. A record that names one alongside
+    // another state is normalized to empty here, so a hostile record cannot put
+    // a kind on a card that is not blocked.
+    kind: state === "blocked" ? safeKind(raw.kind) : "",
     lastPrompt: printable(raw.lastPrompt, 240),
     pid: toNumber(raw.pid, 0),
     // Only a plain window address or pane id can ever reach a command line, so

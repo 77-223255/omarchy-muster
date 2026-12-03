@@ -250,6 +250,7 @@ BarWidget {
         details.push({
           agent: session.agent,
           state: session.state,
+          kind: session.kind,
           folder: Model.folderLabel(session),
           pid: session.pid,
           completedRuns: session.completedRuns,

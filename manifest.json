@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "shienze.muster",
   "name": "Muster",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "author": "shienze",
   "license": "MIT",
   "description": "Live status for your coding agents in the Omarchy bar: who is working, who needs you, and a chime, a notification and a click-to-jump when a run finishes.",

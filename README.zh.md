@@ -16,7 +16,8 @@
   方式一样)。再忙也不会把时钟挤走,而无论跑着多少个 agent,每个都有自己的标记。
   它始终显示;没有会话时是一枚双勾 —— 会消失的图标是点不开的图标。
 - **面板**(点图标打开)—— 每个会话一张卡片:agent 的标记 + 它所在的项目文件夹,
-  下面一行是状态要说的话(最后一条 prompt,或阻塞时的提示)。卡片上不写 agent
+  下面一行是状态要说的话(最后一条 prompt;阻塞时则说明是哪一种阻塞 —— 需要授权、
+  有个问题、需要登录 —— 以及写入端给的提示)。卡片上不写 agent
   名字 —— 标记说明是谁,文件夹说明在哪。卡片内部永远是同一个灰色,状态体现在
   **边框和标题**上:working 是柔和的主题色呼吸边框,blocked 用警示色,idle 不变。
   没有计时器:面板只回答"有没有在跑、要不要我去看"。
@@ -133,7 +134,8 @@ name 和工作目录都从文件描述符读进来(`--prompt-fd`、`--message-fd
 拒绝。凡是会进入命令行参数的值都被限制成携带不了文本的形状:`--agent` 和
 `--session` 用来决定 record 文件名,限制在纯 id 字符集(`[A-Za-z0-9._-]`);
 `--pid` 必须是数字(它会进入 bash 算术);`--window` 只能是 `auto`/`none`/十六进制
-地址;`--state` 只能是四个状态词;`--herdr-pane` 最多 64 字符;`--tmux-pane` 只能是
+地址;`--state` 只能是四个状态词;`--kind` 只能是 `permission`/`question`/`auth`
+(或空);`--herdr-pane` 最多 64 字符;`--tmux-pane` 只能是
 `%` 加数字(不在 tmux 里时可以留空);`--herdr-socket` 和 `--tmux-socket` 只能是
 绝对路径,每段只允许 `[A-Za-z0-9._-]`,不能有空段、`.` 或 `..`。socket 不合形状
 会被丢掉而不是报错:跳转退回默认服务器。
@@ -259,6 +261,7 @@ IPC 跳转做了限流:每秒最多一次 —— 这个方法和测试提醒一�
 | `agent` | 必填;任何 id 都行,omarchy 自己的别名(`claude-code`、`oh-my-pi`、`cursor`…)会归并到规范 id |
 | `sessionId`、`name`、`cwd`、`project` | 身份与显示;`project` 默认取 `cwd` 的最后一段;各字段有上限(name 80、cwd 1024、project 256、prompt/message 240) |
 | `state` | `working` \| `blocked` \| `idle` \| `unknown` |
+| `kind` | `permission` \| `question` \| `auth`;仅 `blocked` 有意义 —— 表示卡片在等授权、等回答还是等登录。其它状态下为空;`blocked` 上报不带它就会清掉。 |
 | `message` | `blocked` 时显示 |
 | `lastPrompt` | 显示在卡片上 |
 | `pid` | 归属进程;也是去重依据(同 pid 的多条只留最新) |
@@ -317,6 +320,7 @@ omarchy 自己画 `local.svg`,Muster 只显示 "Local model",不带标记。`gro
 report=~/.config/omarchy/plugins/shienze.muster/bin/muster-report
 
 $report --agent claude --session "$SESSION_ID" --state idle --completed  # 响一声 + 弹窗
+$report --agent claude --session "$SESSION_ID" --state blocked --kind permission  # 等授权
 ```
 
 `$report --help` 会列出全部选项,包括从描述符读值和复用器覆盖项。所有原本要打字的

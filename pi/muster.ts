@@ -165,6 +165,24 @@ function truncate(text, limit) {
 	return cut + "…";
 }
 
+// Pi's own prompt kinds are not the protocol's. The Program Status Protocol
+// distinguishes permission (approve something), question (type an answer) and
+// auth (sign in); a pi confirm is an approval, select/input/editor are answer
+// prompts, and a custom prompt has no kind the protocol can name, so it stays
+// empty and the panel and the alert keep their generic wording.
+function promptKind(kind) {
+	switch (String(kind || "")) {
+		case "confirm":
+			return "permission";
+		case "select":
+		case "input":
+		case "editor":
+			return "question";
+		default:
+			return "";
+	}
+}
+
 // --------------------------------------------------------------- window id
 //
 // hyprctl reports the PID that owns each window — normally the terminal
@@ -430,6 +448,7 @@ function startSession(pi, ctx) {
 		project: basename(cwd).slice(0, 256),
 		state: ctx?.isIdle?.() === false ? "working" : "idle",
 		message: "",
+		kind: "",
 		pid: process.pid,
 		windowAddress: validWindowAddress(resolveWindow()),
 		herdrPane: herdrPane(),
@@ -481,7 +500,9 @@ export default function (pi) {
 
 	function setState(state, extra) {
 		if (!record) return;
-		touch({ state, message: "", ...extra });
+		// The bridge replaces the whole record rather than merging, so every
+		// transition that is not blocked clears the kind with the message.
+		touch({ state, message: "", kind: "", ...extra });
 	}
 
 	pi.on("session_start", async (_event, ctx) => {
@@ -538,6 +559,7 @@ export default function (pi) {
 		uiPrompts += 1;
 		touch({
 			state: "blocked",
+			kind: promptKind(event?.kind),
 			message: truncate(event?.title || event?.kind || "waiting for input", 120),
 		});
 	});
@@ -560,6 +582,7 @@ export default function (pi) {
 		touch({
 			state: "idle",
 			message: "",
+			kind: "",
 			completedRuns: (record?.completedRuns || 0) + 1,
 		});
 	});

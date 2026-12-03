@@ -14,6 +14,11 @@
 #     --agent claude --session "$ID" --state working \
 #     --name-fd 3 --prompt-fd 0 3< <(printf '%s' "$TITLE")
 #
+#   # a run blocked on approval — the detail arrives on stdin too
+#   printf '%s' "Approve the migration script?" | muster-report \
+#     --agent claude --session "$ID" --state blocked --kind permission \
+#     --message-fd 0
+#
 # `--agent` takes any id omarchy ships (including its `local` and the retired
 # kiro-cli/commandcode) and the aliases it folds, such as gemini or claude-code;
 # an unknown id still works and gets the generic mark. `muster-report --help`
@@ -32,6 +37,7 @@ usage() {
 Usage: muster-report --agent <id> --session <id> [options]
 
   --state <working|blocked|idle|unknown>  Session state (default: working)
+  --kind <permission|question|auth>  Blocked reason (only with --state blocked)
   --name-fd <n>        Read the display name from descriptor n (never argv)
   --cwd-fd <n>         Read the working directory from descriptor n (never argv)
   --prompt-fd <n>      Read the last prompt from descriptor n (never argv)
@@ -90,6 +96,7 @@ socket_path_ok() {
 agent=""
 session=""
 state="working"
+kind=""
 name=""
 cwd="$PWD"
 prompt=""
@@ -124,6 +131,7 @@ while (($# > 0)); do
   --agent) agent="${2:-}"; shift 2 || fail "--agent needs a value" ;;
   --session) session="${2:-}"; shift 2 || fail "--session needs a value" ;;
   --state) state="${2:-}"; shift 2 || fail "--state needs a value" ;;
+  --kind) kind="${2:-}"; shift 2 || fail "--kind needs a value" ;;
   --name-fd) name_fd="${2:-}"; shift 2 || fail "--name-fd needs a value" ;;
   --cwd-fd) cwd_fd="${2:-}"; shift 2 || fail "--cwd-fd needs a value" ;;
   --prompt-fd) prompt_fd="${2:-}"; shift 2 || fail "--prompt-fd needs a value" ;;
@@ -151,6 +159,13 @@ done
 case "$state" in
 working | blocked | idle | unknown) ;;
 *) fail "--state must be working, blocked, idle, or unknown" ;;
+esac
+# The kind is a keyword from the Program Status Protocol, not text: it says
+# which sort of block a blocked session is waiting on (approve something, type
+# an answer, sign in). Empty is valid and clears it on the next blocked report.
+case "$kind" in
+"" | permission | question | auth) ;;
+*) fail "--kind must be permission, question, or auth" ;;
 esac
 
 # `--agent` and `--session` are the only values that still arrive as arguments,
@@ -442,6 +457,7 @@ merged=$(jq -c \
   --rawfile project <(printf '%s' "$project") \
   --rawfile prompt <(printf '%s' "$prompt") \
   --rawfile message <(printf '%s' "$message") \
+  --rawfile kind <(printf '%s' "$kind") \
   --rawfile window <(printf '%s' "$window_address") \
   --rawfile pane <(printf '%s' "$herdr_pane") \
   --rawfile herdrsocket <(printf '%s' "$herdr_socket") \
@@ -476,6 +492,7 @@ merged=$(jq -c \
       project: (if $project != "" then $project else ($old.project | text(256)) end),
       state: $state,
       message: (if $state == "blocked" then $message else "" end),
+      kind: (if $state == "blocked" then $kind else "" end),
       lastPrompt: (if $prompt != "" then $prompt else ($old.lastPrompt | text(240)) end),
       pid: $pid,
       windowAddress: $window,

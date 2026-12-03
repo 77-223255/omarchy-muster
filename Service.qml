@@ -799,7 +799,20 @@ Item {
         : (session.cwd !== "" ? session.cwd : strings.t("alert.finishedFallback"))
     } else {
       subject = strings.t("alert.subjectAgent").arg(who.label)
-      body = session.state === "blocked" ? strings.t("alert.needsInput") : strings.t("alert.finished")
+      // A blocked record's kind narrows the generic "needs your input" to what
+      // the user actually has to do. An absent or unknown kind — an older
+      // writer, or one this protocol version does not know — keeps that line.
+      if (session.state !== "blocked") {
+        body = strings.t("alert.finished")
+      } else if (session.kind === "permission") {
+        body = strings.t("alert.needsPermission")
+      } else if (session.kind === "question") {
+        body = strings.t("alert.hasQuestion")
+      } else if (session.kind === "auth") {
+        body = strings.t("alert.needsSignIn")
+      } else {
+        body = strings.t("alert.needsInput")
+      }
     }
     // omarchy-notification-send treats a dash-leading argument as text only when
     // it is not one of its flags: a body of exactly `--image=…` (or `-i`) would

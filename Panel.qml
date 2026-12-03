@@ -355,8 +355,17 @@ Panel {
       Text {
         textFormat: Text.PlainText
         width: parent.width
-        visible: card.session.state === "blocked" && card.session.message !== ""
-        text: "! " + card.session.message
+        // A blocked card says what kind of block it is: the catalogue entry
+        // ("needs permission") comes before the writer's message, and stands
+        // alone when there is none. A kind with no entry — an unknown value, or
+        // a record from an older writer — is skipped, so the line never shows
+        // an empty prefix or a raw key.
+        readonly property string kindText: card.session.kind !== ""
+          ? strings.t("kind." + card.session.kind, "") : ""
+        visible: card.session.state === "blocked"
+          && (card.session.message !== "" || kindText !== "")
+        text: "! " + (kindText === "" ? card.session.message
+          : (card.session.message === "" ? kindText : kindText + " · " + card.session.message))
         color: root.urgentColor
         font.family: root.contentFontFamily
         font.pixelSize: Style.font.bodySmall

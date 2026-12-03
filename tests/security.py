@@ -37,6 +37,7 @@ MODEL = ROOT / "Model.js"
 WALK = ROOT / "Walk.js"
 CHIME = ROOT / "Chime.qml"
 BARWIDGET = ROOT / "BarWidget.qml"
+PANEL = ROOT / "Panel.qml"
 
 passed = 0
 failed = 0
@@ -442,6 +443,37 @@ console.log(JSON.stringify(out));
     eq("model: malicious agent id sanitized", out["label_bad"], "evil")
 
 
+def test_model_kind():
+    """The blocked kind is a keyword, and only a blocked record may carry one."""
+    out = run_model_js(r"""
+const M = vm.runInContext('({normalizeRecord, safeKind})', ctx);
+const rec = (raw) => M.normalizeRecord({agent: 'pi', ...raw}, '/r.json');
+const out = {
+  permission: rec({state: 'blocked', kind: 'permission'}).kind,
+  question: rec({state: 'blocked', kind: 'question'}).kind,
+  auth: rec({state: 'blocked', kind: 'auth'}).kind,
+  titlecase: rec({state: 'blocked', kind: 'Permission'}).kind,
+  unknown: rec({state: 'blocked', kind: 'root'}).kind,
+  empty: rec({state: 'blocked', kind: ''}).kind,
+  working: rec({state: 'working', kind: 'permission'}).kind,
+  idle: rec({state: 'idle', kind: 'question'}).kind,
+  helper: M.safeKind('auth'),
+};
+console.log(JSON.stringify(out));
+""", "model: kind check ran")
+    if out is None:
+        return
+    eq("model: permission kind survives", out["permission"], "permission")
+    eq("model: question kind survives", out["question"], "question")
+    eq("model: auth kind survives", out["auth"], "auth")
+    eq("model: kind is case-sensitive", out["titlecase"], "")
+    eq("model: unknown kind dropped", out["unknown"], "")
+    eq("model: absent kind stays empty", out["empty"], "")
+    eq("model: a kind on a working record is cleared", out["working"], "")
+    eq("model: a kind on an idle record is cleared", out["idle"], "")
+    eq("model: safeKind accepts an exact member", out["helper"], "auth")
+
+
 def test_writer_permissions_and_repair():
     home = state_home()
     sessions = state_sessions(home)
@@ -635,6 +667,39 @@ def test_writer_caps_and_controls():
         result = report(home, args, timeout=5)
         check(f"writer: {option} malformed/text form rejected",
               result.returncode != 0, {"stderr": result.stderr.decode("utf-8", "replace")})
+    shutil.rmtree(home, ignore_errors=True)
+
+
+def test_writer_kind():
+    """`--kind` is a fixed keyword, and it lives only on a blocked record."""
+    home = state_home()
+    record = state_sessions(home) / "pi~kind.json"
+    base = ["--agent", "pi", "--session", "kind"]
+
+    result = report(home, base + ["--state", "blocked", "--kind", "permission"])
+    eq("writer: --kind permission with --state blocked exits 0",
+       result.returncode, 0,
+       {"stderr": result.stderr.decode("utf-8", "replace")})
+    eq("writer: blocked kind persists", load_json(record).get("kind"), "permission")
+
+    result = report(home, base + ["--state", "working", "--kind", "permission"])
+    eq("writer: a kind on a working report still writes", result.returncode, 0)
+    eq("writer: a kind on a working report is cleared",
+       load_json(record).get("kind"), "")
+
+    before = record.read_bytes()
+    result = report(home, base + ["--state", "blocked", "--kind", "approve"], timeout=5)
+    check("writer: invalid --kind rejected", result.returncode != 0,
+          {"stderr": result.stderr.decode("utf-8", "replace")})
+    eq("writer: rejected --kind leaves the record untouched",
+       record.read_bytes(), before)
+
+    result = report(home, base + ["--state", "blocked", "--kind", "permission"])
+    eq("writer: a second blocked kind persists", load_json(record).get("kind"),
+       "permission")
+    result = report(home, base + ["--state", "blocked"])
+    eq("writer: a blocked report without --kind clears it",
+       load_json(record).get("kind"), "")
     shutil.rmtree(home, ignore_errors=True)
 
 
@@ -958,6 +1023,14 @@ def test_i18n():
         eq(f"i18n: {key} keeps its placeholders",
            placeholders(translated), placeholders(english[key]))
 
+    # `strings.t("kind." + kind, "")` builds its key at runtime, so no literal
+    # check below can see these. Pin all six entries in both catalogues.
+    for key in ("kind.permission", "kind.question", "kind.auth",
+                "alert.needsPermission", "alert.hasQuestion", "alert.needsSignIn"):
+        for code, catalogue in catalogues.items():
+            check(f"i18n: {code} has {key}", key in catalogue,
+                  {"keys": sorted(catalogue)})
+
     # A literal lookup only: a key built from a prefix ("state." + state) is
     # checked through its parts above, not guessed at here.
     literal = re.compile(r'strings\.t\(\s*"([^"]+)"\s*[,)]')
@@ -1263,6 +1336,24 @@ def test_notification_send_invariants():
           "sock" in argv and "herdrSocket" not in argv, {"argv": argv})
 
 
+def test_kind_surfaces():
+    """The kind reaches the panel line and the notification body, textually.
+
+    Both are built from the record at runtime, so the shapes are pinned here:
+    the panel prefixes the kind through the catalogue, and the non-content
+    notification body maps each kind to its own alert key.
+    """
+    panel = PANEL.read_text(encoding="utf-8")
+    check("kind: the blocked panel line prefixes strings.t(\"kind.\" + kind)",
+          re.search(r'strings\.t\(\s*"kind\."\s*\+\s*card\.session\.kind\s*,\s*""\s*\)',
+                    panel) is not None)
+
+    send = js_function(SERVICE.read_text(encoding="utf-8"), "notificationCommand")
+    for key in ("alert.needsPermission", "alert.hasQuestion", "alert.needsSignIn"):
+        check(f"kind: notificationCommand maps to {key}",
+              f'strings.t("{key}")' in send, {"notificationCommand": send})
+
+
 def test_control_strip_parity():
     """The doctor and the writer must strip the same control ranges.
 
@@ -1329,12 +1420,14 @@ def main():
     print(f"security: {ROOT}")
     test_static_tools()
     test_model_helpers()
+    test_model_kind()
     test_agent_tables()
     test_shared_walk()
     test_i18n()
     test_control_strip_parity()
     test_chime_and_dnd()
     test_notification_send_invariants()
+    test_kind_surfaces()
     test_focus_ipc()
     test_omarchy_integration()
     if REPORT.exists():
@@ -1346,6 +1439,7 @@ def main():
         test_writer_concurrency()
         test_writer_lock_timeout()
         test_writer_caps_and_controls()
+        test_writer_kind()
         test_writer_focus_fields()
         test_socket_validator_table()
         test_report_inherited_field_revalidation()
