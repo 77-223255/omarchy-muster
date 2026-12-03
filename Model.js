@@ -352,6 +352,31 @@ function isStale(session, now, staleAfterSec) {
   return (now - session.updatedAt) > staleAfterSec * 1000
 }
 
+// One line per session for the chip's tooltip: agent · [name ·] state ·
+// folder. A session without a name of its own carries its folder as its title,
+// so the title is shown only when it says something the folder does not —
+// otherwise the line reads "Pi · shienze · working · shienze". Two sessions in
+// one folder in one state therefore still read the same, and that is the truth:
+// they are two sessions, and the tooltip stays short rather than growing a pid
+// nobody reads. `stateWord(session)` supplies the translated state word; the
+// limit caps the lines and a trailing "…" marks the rest.
+function tooltipLines(sessions, stateWord, limit) {
+  var lines = []
+  var capped = Math.max(0, Number(limit) || 0)
+  var count = Math.min(sessions.length, capped)
+  for (var i = 0; i < count; i++) {
+    var session = sessions[i]
+    var where = folderLabel(session)
+    var title = asText(session.title)
+    var head = asText(session.agentLabel) + " · "
+    if (title !== "" && title !== where) head += title + " · "
+    lines.push(head + asText(stateWord ? stateWord(session) : stateLabel(session.state))
+      + (where !== "" ? " · " + where : ""))
+  }
+  if (sessions.length > count) lines.push("…")
+  return lines
+}
+
 function summarize(sessions) {
   var out = { working: 0, blocked: 0, idle: 0, unknown: 0 }
   for (var i = 0; i < sessions.length; i++) {

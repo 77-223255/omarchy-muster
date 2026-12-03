@@ -1354,6 +1354,52 @@ def test_kind_surfaces():
               f'strings.t("{key}")' in send, {"notificationCommand": send})
 
 
+def test_tooltip_lines():
+    """The chip's tooltip says each fact once, and nothing more.
+
+    A session without a name carries its folder as its title, so a tooltip that
+    prints both repeats the word ("Pi · shienze · working · shienze"). The line
+    shape lives in Model so this can run the real function instead of grepping
+    the QML for it.
+    """
+    widget = (ROOT / "BarWidget.qml").read_text(encoding="utf-8")
+    check("tooltip: the widget asks Model for the lines",
+          "Model.tooltipLines(sessions, function(session)" in widget)
+
+    result = run_model_js("""
+const M = vm.runInContext('({tooltipLines})', ctx);
+const session = (extra) => Object.assign({
+  agent: "pi", agentLabel: "Pi", title: "shienze", project: "shienze",
+  cwd: "/home/shienze", state: "working", pid: 1111,
+}, extra);
+const word = (s) => s.state;
+console.log(JSON.stringify({
+  plain: M.tooltipLines([session({})], word, 8),
+  named: M.tooltipLines([session({ title: "review the diff" })], word, 8),
+  twins: M.tooltipLines([session({ pid: 1 }), session({ pid: 2 })], word, 8),
+  mixed: M.tooltipLines([
+    session({ agentLabel: "Pi" }),
+    session({ agent: "claude", agentLabel: "Claude", title: "ledger", project: "ledger", state: "idle" }),
+  ], word, 8),
+  capped: M.tooltipLines([session({ pid: 1 }), session({ pid: 2 }), session({ pid: 3 })], word, 2),
+  empty: M.tooltipLines([], word, 8),
+}));
+""", "tooltip: Model.tooltipLines runs")
+    if result is None:
+        return
+    eq("tooltip: the folder is not repeated as the title",
+       result["plain"], ["Pi · working · shienze"])
+    eq("tooltip: a real session name is shown next to the folder",
+       result["named"], ["Pi · review the diff · working · shienze"])
+    eq("tooltip: two sessions in one folder read the same, with no pid",
+       result["twins"], ["Pi · working · shienze", "Pi · working · shienze"])
+    eq("tooltip: a different agent and folder stay distinct",
+       result["mixed"], ["Pi · working · shienze", "Claude · idle · ledger"])
+    eq("tooltip: the limit caps the lines and marks the rest",
+       result["capped"], ["Pi · working · shienze", "Pi · working · shienze", "…"])
+    eq("tooltip: no sessions is no lines", result["empty"], [])
+
+
 def test_pi_kind_mapping():
     """The bridge maps pi's prompt kinds to the protocol's, and only those.
 
@@ -1450,6 +1496,7 @@ def main():
     test_i18n()
     test_control_strip_parity()
     test_pi_kind_mapping()
+    test_tooltip_lines()
     test_chime_and_dnd()
     test_notification_send_invariants()
     test_kind_surfaces()

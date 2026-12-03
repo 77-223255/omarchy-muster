@@ -97,20 +97,12 @@ BarWidget {
   implicitHeight: bar ? bar.barSize : Style.bar.sizeHorizontal
 
   readonly property string tooltip: {
+    // The line shape lives in Model so the suite can read it out of the QML
+    // runtime: agent · [name ·] state · folder, with the folder shown once.
     if (sessions.length === 0) return strings.t("chip.tooltipEmpty")
-    var lines = []
-    for (var i = 0; i < sessions.length && i < 8; i++) {
-      var session = sessions[i]
-      var where = Model.folderLabel(session)
-      // The state word comes from the catalogue, with Model's English word as
-      // the fallback so an unknown state (or a catalogue missing the entry)
-      // still says something.
-      lines.push(session.agentLabel + " · " + session.title + " · "
-        + strings.t("state." + session.state, Model.stateLabel(session.state))
-        + (where !== "" ? " · " + where : ""))
-    }
-    if (sessions.length > 8) lines.push("…")
-    return lines.join("\n")
+    return Model.tooltipLines(sessions, function(session) {
+      return strings.t("state." + session.state, Model.stateLabel(session.state))
+    }, 8).join("\n")
   }
 
   function pushSettings() {
