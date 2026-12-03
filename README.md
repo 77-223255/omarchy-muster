@@ -34,16 +34,13 @@ pane when you do use one (tmux or herdr).
   **right-clicking** one fires the same alert on demand, with `test` in the
   notification title so it cannot be mistaken for a real completion.
 
-## Screenshots
+## Screenshot
 
-![The panel: a blocked card with its message, two working sessions and an idle one](assets/panel.png)
+![The panel: a blocked card with its message, two working sessions and an idle one](preview.png)
 
-![The same chip with a blocked, a working and an idle mark](assets/chip.png)
-
-![A completion alert](assets/notification.png)
-
-Captures live in [`assets/`](assets/README.md); the marketplace listing card is
-one optional root `preview.png`.
+One image, and it doubles as the marketplace listing card. Captured from a real
+session at 1:1 with `grim` and cropped rather than scaled, over a flat backdrop,
+with four synthetic session records so the shot is not somebody's own work.
 
 ## How it gets state
 
@@ -544,8 +541,7 @@ its own small plugin, not here.
 | `bin/muster-doctor` | dependency check |
 | `tests/security.py` | adversarial security checks from the playbook |
 | `tests/click-targets.py` | live jump test for the three targets: window, tmux pane, herdr pane |
-| `assets/` | README screenshots |
-| `preview.png` | root listing card for the marketplace (optional) |
+| `preview.png` | the panel screenshot, and the marketplace listing card |
 | `docs/submission-body.md` | the exact issue body for a marketplace listing |
 | `docs/marketplace-submission.md` | how to file that issue |
 

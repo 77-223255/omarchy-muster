@@ -31,22 +31,11 @@ Or paste that file's contents into the issue form at
 
 ## Preview assets
 
-The marketplace card comes from one optional root `preview.png` (also
-`preview.jpg`, `preview.jpeg`, `preview.webp`, `preview.avif`; up to 50 MB and
-40 megapixels, optimized automatically).
-
-| File | Size | What it is |
-|------|------|------------|
-| `preview.png` | 1600×900, 85 KB | The listing card: the open panel centred, the bar above it with the chip visible |
-| `assets/panel.png` | 694×706, 49 KB | The panel alone: a blocked card with its message, two working cards and an idle one |
-| `assets/chip.png` | 482×160, 23 KB | Three marks side by side: the same chip blocked, working and idle |
-| `assets/notification.png` | 648×134, 12 KB | A real completion alert: "Muster · Codex" / "Run finished" |
-
-`preview.png` is the only image the marketplace itself reads; the other three
-are referenced by the READMEs. All four are PNG and far below the limits. The
-capture recipe — a real session, `grim` at 1:1 cropped rather than downscaled,
-synthetic records, the chip composed from three frames — is in
-[`assets/README.md`](../assets/README.md).
+One image, `preview.png` in the repository root: 1600×900, the open panel with
+the bar and the chip above it. It is both the README's screenshot and the
+marketplace card, and the marketplace reads no other image. Captured from a real
+session at 1:1 with `grim` and cropped rather than scaled, over a flat backdrop,
+with four synthetic session records.
 
 ## Checklist before submitting
 
@@ -57,10 +46,9 @@ synthetic records, the chip composed from three frames — is in
 - [x] Plugin id outside the reserved `omarchy.*` namespace and unique in the
       registry (`shienze.muster` — checked against `registry.json`)
 - [x] Repository has no compiled artifacts or downloaded payloads (only the
-      plugin sources, a license, docs and PNG screenshots) and no `/tmp` runtime
+      plugin sources, a license, docs and one PNG screenshot) and no `/tmp` runtime
       state, so the automated security baseline has nothing to flag
-- [x] Root `preview.png`
-- [x] `assets/panel.png`, `assets/chip.png` and `assets/notification.png`
+- [x] Root `preview.png`, the only image the listing reads
 
 ## After the issue opens
 

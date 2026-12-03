@@ -27,14 +27,10 @@
 
 ## 截图
 
-![面板:一张带消息的阻塞卡片、两个进行中的会话和一个空闲会话](assets/panel.png)
+![面板:一张带消息的阻塞卡片、两个进行中的会话和一个空闲会话](preview.png)
 
-![同一个状态栏图标,分别显示阻塞、进行中和空闲的标记](assets/chip.png)
-
-![一条完成提醒](assets/notification.png)
-
-截图放在 [`assets/`](assets/README.md);市场列表卡片是仓库根目录下可选的一个
-`preview.png`。
+只有这一张,同时就是市场列表卡片。真实会话里用 `grim` 按 1:1 抓取后裁切(不缩放),
+背景是拍图用的纯色底,四条 session 是合成记录,不涉及真实工作内容。
 
 ## 状态是怎么来的
 
@@ -446,8 +442,7 @@ herdr 会话全部清掉;`--only tmux` 只跑一个,`--keep` 保留现场。herd
 | `bin/muster-doctor` | 依赖体检 |
 | `tests/security.py` | 来自 playbook 的对抗性安全检查 |
 | `tests/click-targets.py` | 三种跳转目标的实机测试:窗口、tmux pane、herdr pane |
-| `assets/` | README 截图 |
-| `preview.png` | 市场列表卡片(可选,放根目录) |
+| `preview.png` | 面板截图,同时是市场列表卡片 |
 | `docs/submission-body.md` | 提交 issue 的正文 |
 | `docs/marketplace-submission.md` | 如何提交那个 issue |
 
