@@ -1354,6 +1354,30 @@ def test_kind_surfaces():
               f'strings.t("{key}")' in send, {"notificationCommand": send})
 
 
+def test_pi_kind_mapping():
+    """The bridge maps pi's prompt kinds to the protocol's, and only those.
+
+    Pi's own vocabulary ("confirm", "select", "input", "editor", "custom") is
+    not the Program Status Protocol's ("permission", "question", "auth"), and
+    the bridge is the one writer a unit test cannot run end to end here. Pin
+    the mapping textually: a silent swap would put the wrong kind on every
+    blocked pi card.
+    """
+    bridge = (ROOT / "pi" / "muster.ts").read_text(encoding="utf-8")
+    start = bridge.find("function promptKind(")
+    check("pi: the bridge maps its prompt kinds", start >= 0)
+    if start < 0:
+        return
+    body = bridge[start:bridge.find("\n}", start)]
+    check("pi: confirm means permission",
+          'case "confirm":' in body and 'return "permission";' in body, body)
+    for kind in ("select", "input", "editor"):
+        check(f"pi: {kind} falls through to question", f'case "{kind}":' in body, body)
+    check("pi: question is the fall-through mapping", 'return "question";' in body, body)
+    check("pi: an unknown prompt kind stays empty",
+          "default:" in body and 'return "";' in body, body)
+
+
 def test_control_strip_parity():
     """The doctor and the writer must strip the same control ranges.
 
@@ -1425,6 +1449,7 @@ def main():
     test_shared_walk()
     test_i18n()
     test_control_strip_parity()
+    test_pi_kind_mapping()
     test_chime_and_dnd()
     test_notification_send_invariants()
     test_kind_surfaces()

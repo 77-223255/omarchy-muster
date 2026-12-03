@@ -134,13 +134,27 @@ def find_session(match, timeout=10.0):
     return poll(look, timeout=timeout)
 
 
-def write_record(agent, session, state="working", extra=(), env=None):
-    command = " ".join([
-        "printf", "x", "|", shlex.quote(str(REPORT)),
-        "--agent", shlex.quote(agent),
-        "--session", shlex.quote(session),
-        "--state", shlex.quote(state),
-    ] + [shlex.quote(str(part)) for part in extra] + [">/dev/null", "2>&1"])
+def write_record(agent, session, state="working", kind="", message="", extra=(), env=None):
+    """Write one record, optionally blocked with a kind and a message.
+
+    A kind only means something on a blocked record: it says whether the card
+    waits on an approval, an answer or a sign-in, and it travels from the
+    writer through the record into the panel and the alert. Each case below
+    writes its own kind so the live suite proves that path in every
+    environment, not just the model that the unit checks cover.
+    """
+    stdin = f"printf '%s' {shlex.quote(message)} | " if message else "printf x | "
+    options = ["--state", state]
+    if kind:
+        options += ["--kind", kind]
+    if message:
+        options += ["--message-fd", "0"]
+    command = " ".join([stdin + shlex.quote(str(REPORT)),
+                        "--agent", shlex.quote(agent),
+                        "--session", shlex.quote(session)]
+                       + [shlex.quote(str(part)) for part in options]
+                       + [shlex.quote(str(part)) for part in extra]
+                       + [">/dev/null", "2>&1"])
     return run(["bash", "-lc", command], env=env)
 
 
@@ -202,8 +216,9 @@ def case_plain(keep):
     title = f"muster-click-plain-{os.getpid()}"
     others = [str(c.get("address")) for c in (hypr_json("clients") or [])
               if str(c.get("address") or "")]
-    script = (f"printf x | {shlex.quote(str(REPORT))} --agent {shlex.quote(agent)} "
-              f"--session {shlex.quote(session)} --state working >/dev/null 2>&1; sleep 600")
+    script = (f"printf '%s' 'Approve the migration script?' | {shlex.quote(str(REPORT))} "
+              f"--agent {shlex.quote(agent)} --session {shlex.quote(session)} "
+              f"--state blocked --kind permission --message-fd 0 >/dev/null 2>&1; sleep 600")
     launcher = build(title, script)
     process = subprocess.Popen(launcher, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, start_new_session=True)
@@ -212,13 +227,16 @@ def case_plain(keep):
                                     if title in str(c.get("title") or "")), None), timeout=10)
         if not check("plain: the terminal window opened", window is not None):
             return
-        found = find_session(lambda d: d.get("window") == window)
+        found = find_session(lambda d: d.get("agent") == agent
+                             and d.get("window") == window)
         if not check("plain: the service lists the session with its window",
                      found is not None, {"window": window, "status": status()}):
             return
         check("plain: the record carries the window and no pane",
               found[1].get("pane") == "" and found[1].get("tmux") == "",
               found[1])
+        check("plain: the blocked kind survives the writer and the reader",
+              found[1].get("kind") == "permission", found[1])
         # Any other open window will do; the point is that the jump has to move
         # the focus rather than find it already there.
         other = next((a for a in others if a != window), "")
@@ -257,8 +275,9 @@ def case_tmux(keep):
     tmux_cmd(socket, "new-session", "-d", "-s", "click", "-n", "one", "sleep 600")
     socket_path = tmux_cmd(socket, "display-message", "-p", "#{socket_path}").stdout.strip()
     tmux_cmd(socket, "new-window", "-d", "-t", "click", "-n", "two",
-             f"printf x | {shlex.quote(str(REPORT))} --agent {shlex.quote(agent)} "
-             f"--session {shlex.quote(session)} --state working >/dev/null 2>&1; sleep 600")
+             f"printf '%s' 'Report which currency rounding you want' | {shlex.quote(str(REPORT))} "
+             f"--agent {shlex.quote(agent)} --session {shlex.quote(session)} "
+             f"--state blocked --kind question --message-fd 0 >/dev/null 2>&1; sleep 600")
     try:
         panes = poll(lambda: (tmux_cmd(socket, "list-panes", "-a", "-F",
                                        "#{pane_id}\t#{window_name}\t#{window_index}").stdout or "").strip()
@@ -271,7 +290,8 @@ def case_tmux(keep):
                 target_pane = fields[0]
         if not check("tmux: the second window opened", target_pane is not None, panes):
             return
-        found = find_session(lambda d: d.get("tmux") == target_pane
+        found = find_session(lambda d: d.get("agent") == agent
+                             and d.get("tmux") == target_pane
                              and d.get("tmuxSocket") == socket_path)
         if not check("tmux: the service lists the session with its pane",
                      found is not None, {"pane": target_pane, "status": status()}):
@@ -279,6 +299,8 @@ def case_tmux(keep):
         detail = found[1]
         check("tmux: the record carries the pane and no herdr pane",
               detail.get("pane") == "", detail)
+        check("tmux: the blocked kind survives the writer and the reader",
+              detail.get("kind") == "question", detail)
         tmux_cmd(socket, "select-window", "-t", "click:one")
         on_first = tmux_cmd(socket, "display-message", "-p", "-t", "click",
                             "#{window_name}").stdout.strip()
@@ -347,9 +369,15 @@ def case_herdr(keep):
                   / "herdr" / "sessions" / named / "herdr.sock")
         if not check("herdr: the session listens on its own socket", socket.exists(), socket):
             return
-        write_record(agent, session,
+        write_record(agent, session, state="blocked", kind="auth",
+                     message="Sign in to the translation service",
                      extra=("--herdr-pane", str(target), "--herdr-socket", str(socket)))
-        found = find_session(lambda d: d.get("pane") == str(target)
+        # The pane hosts a real pi agent for the focus check, and pi's own
+        # bridge writes a record for that same pane and socket: match on the
+        # agent too, or this can assert against pi's record instead of the
+        # fixture this case just wrote.
+        found = find_session(lambda d: d.get("agent") == agent
+                             and d.get("pane") == str(target)
                              and d.get("herdrSocket") == str(socket))
         if not check("herdr: the service lists the session with its pane",
                      found is not None, {"pane": target, "status": status()}):
@@ -358,6 +386,8 @@ def case_herdr(keep):
         check("herdr: the record carries the pane and its server socket",
               detail.get("pane") == str(target) and detail.get("herdrSocket") == str(socket),
               detail)
+        check("herdr: the blocked kind survives the writer and the reader",
+              detail.get("kind") == "auth", detail)
         first = next((p for p in (herdr_json(named, "pane", "list")[0] or {}).get("panes") or []
                       if p.get("focused")), {})
         check("herdr: another pane holds the focus first",
